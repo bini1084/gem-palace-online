@@ -1,0 +1,190 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from './ws-lite.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const PORT = Number(process.env.PORT || 3000);
+const COLORS = ['white','blue','green','red','black'];
+const ALL = [...COLORS, 'gold'];
+const ROOMS = new Map();
+const rand = n => crypto.randomInt(n);
+const shuffle = a => { for(let i=a.length-1;i>0;i--){ const j=rand(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+const tokenSet = n => Object.fromEntries(ALL.map(k=>[k,k==='gold'?5:(n===2?4:n===3?5:7)]));
+const zero = () => Object.fromEntries(ALL.map(k=>[k,0]));
+const discounts = p => COLORS.reduce((acc,c)=>({...acc,[c]:p.bought.filter(x=>x.color===c).length}),{});
+function makeDeck(tier) {
+  const count = [40,30,20][tier-1];
+  const deck=[];
+  for(let i=0;i<count;i++) {
+    const color=COLORS[(i+Math.floor(i/5))%5];
+    const other=shuffle(COLORS.filter(x=>x!==color));
+    let cost=Object.fromEntries(COLORS.map(c=>[c,0]));
+    let points=0;
+    if(tier===1){
+      const mode=i%8;
+      if(mode<2){cost[other[0]]=2;cost[other[1]]=1;cost[other[2]]=1;}
+      else if(mode<4){cost[other[0]]=2;cost[other[1]]=2;}
+      else if(mode<6){cost[other[0]]=3;cost[other[1]]=1;}
+      else {cost[other[0]]=4;points=1;}
+    } else if(tier===2){
+      const mode=i%6;
+      if(mode===0){cost[other[0]]=5;cost[other[1]]=3;points=3;}
+      else if(mode===1){cost[other[0]]=5;points=2;}
+      else if(mode===2){cost[other[0]]=3;cost[other[1]]=2;cost[other[2]]=2;points=1;}
+      else if(mode===3){cost[other[0]]=4;cost[other[1]]=2;points=2;}
+      else {cost[other[0]]=2;cost[other[1]]=3;cost[other[2]]=2;points=1;}
+    } else {
+      const mode=i%5;
+      if(mode===0){cost[other[0]]=7;points=4;}
+      else if(mode===1){cost[other[0]]=7;cost[other[1]]=3;points=5;}
+      else if(mode===2){cost[other[0]]=6;cost[other[1]]=3;points=4;}
+      else if(mode===3){cost[other[0]]=5;cost[other[1]]=3;cost[other[2]]=3;points=4;}
+      else {cost[other[0]]=3;cost[other[1]]=3;cost[other[2]]=3;cost[other[3]]=3;points=3;}
+    }
+    deck.push({id:`${tier}-${i}`,tier,color,cost,points});
+  }
+  return shuffle(deck);
+}
+function makeNobles(count){
+  const result=[];
+  for(let i=0;i<Math.max(10,count);i++) {
+    const req=Object.fromEntries(COLORS.map(c=>[c,0]));
+    const chosen=shuffle([...COLORS]);
+    if(i%2===0){chosen.slice(0,3).forEach(c=>req[c]=3);}
+    else {chosen.slice(0,2).forEach(c=>req[c]=4);}
+    result.push({id:`n-${i}`,points:3,req});
+  }
+  return shuffle(result).slice(0,count);
+}
+function roomCode(){ let code; do{code=crypto.randomBytes(3).toString('hex').toUpperCase();}while(ROOMS.has(code)); return code; }
+function createRoom(name, pid){ const code=roomCode();const room={code,host:pid,players:[newPlayer(name,pid)],phase:'lobby',game:null,lastActivity:Date.now(),sockets:new Set()};ROOMS.set(code,room);return room; }
+function newPlayer(name,id){return {id,name:name.slice(0,18),tokens:zero(),bought:[],reserved:[],points:0,connected:true};}
+function startGame(room){
+ const n=room.players.length;
+ if(n<2||n>4)throw Error('2~4명이 모여야 시작할 수 있어요.');
+ const decks={1:makeDeck(1),2:makeDeck(2),3:makeDeck(3)};
+ const market={1:[],2:[],3:[]};
+ for(let tier=1;tier<=3;tier++) for(let j=0;j<4;j++) market[tier].push(decks[tier].pop());
+ room.players.forEach(p=>{p.tokens=zero();p.bought=[];p.reserved=[];p.points=0;});
+ room.game={supply:tokenSet(n),decks,market,nobles:makeNobles(n+1),turn:0,round:0,finalRound:null,pendingDiscard:null,pendingNobles:null,log:['게임이 시작됐어요. 보석의 주인이 되어보세요!'],winner:null};
+ room.phase='playing';
+}
+function pushLog(room,text){room.game.log.unshift(text);room.game.log=room.game.log.slice(0,18);}
+function refill(game,tier,idx){game.market[tier].splice(idx,1);if(game.decks[tier].length)game.market[tier].splice(idx,0,game.decks[tier].pop());}
+function canBuy(p,card){const d=discounts(p);let short=0;for(const c of COLORS)short+=Math.max(0,card.cost[c]-d[c]-p.tokens[c]);return short<=p.tokens.gold;}
+function purchase(room,p,card,origin,idx){
+ const g=room.game;if(!canBuy(p,card))throw Error('보석이 부족해 구매할 수 없어요.');
+ let gold=p.tokens.gold;const d=discounts(p);
+ for(const c of COLORS){ const required=Math.max(0,card.cost[c]-d[c]);const normal=Math.min(required,p.tokens[c]);p.tokens[c]-=normal;g.supply[c]+=normal;const rest=required-normal;gold-=rest;g.supply.gold+=rest; }
+ p.tokens.gold=gold;p.bought.push(card);p.points+=card.points;
+ if(origin==='market')refill(g,card.tier,idx);else p.reserved.splice(idx,1);
+ pushLog(room,`${p.name}님이 ${card.tier}단계 카드(${card.points}점)를 구매했어요.`);
+}
+function nextTurn(room){
+ const g=room.game,p=room.players[g.turn];
+ const d=discounts(p);const qualified=g.nobles.filter(n=>COLORS.every(c=>d[c]>=n.req[c]));
+ if(qualified.length){g.pendingNobles=qualified.map(n=>n.id);if(qualified.length===1){claimNoble(room,p,qualified[0].id);}else return;}
+ finishTurn(room);
+}
+function claimNoble(room,p,id){const g=room.game;const index=g.nobles.findIndex(n=>n.id===id);if(index<0)throw Error('해당 귀족이 없어요.');const n=g.nobles.splice(index,1)[0];p.points+=n.points;g.pendingNobles=null;pushLog(room,`${p.name}님에게 귀족이 방문했어요! +3점`);}
+function finishTurn(room){
+ const g=room.game;const p=room.players[g.turn];
+ if(p.points>=15&&g.finalRound===null){g.finalRound=g.round;pushLog(room,`${p.name}님이 15점에 도달! 이번 라운드가 끝나면 종료됩니다.`);}
+ const wasLast=g.turn===room.players.length-1;
+ g.turn=(g.turn+1)%room.players.length;
+ if(wasLast)g.round++;
+ if(g.finalRound!==null&&g.round>g.finalRound){
+   const ranked=[...room.players].sort((a,b)=>b.points-a.points||a.bought.length-b.bought.length);
+   const top=ranked[0];const winning=ranked.filter(x=>x.points===top.points&&x.bought.length===top.bought.length);
+   g.winner=winning.map(x=>x.id);room.phase='finished';pushLog(room,`게임 종료! ${winning.map(x=>x.name).join(', ')}님 승리!`);
+ }
+}
+function act(room,p,action){const g=room.game;if(room.phase!=='playing')throw Error('진행 중인 게임이 아니에요.');if(room.players[g.turn].id!==p.id)throw Error('지금은 내 차례가 아니에요.');
+ if(g.pendingDiscard){
+  if(action.type!=='discard')throw Error('보석을 10개 이하로 줄여주세요.');
+  const tok=action.tokens||{};let sum=0;for(const c of ALL){const q=tok[c]??0;if(!Number.isInteger(q)||q<0||q>p.tokens[c])throw Error('반납할 보석 수량이 올바르지 않아요.');sum+=q;}
+  const excess=ALL.reduce((s,c)=>s+p.tokens[c],0)-10;if(sum!==excess)throw Error(`보석 ${excess}개를 반납해야 해요.`);
+  for(const c of ALL){p.tokens[c]-=tok[c]||0;g.supply[c]+=tok[c]||0;}g.pendingDiscard=null;nextTurn(room);return;
+ }
+ if(g.pendingNobles){
+  if(action.type!=='noble'||!g.pendingNobles.includes(action.id))throw Error('방문할 귀족을 선택해주세요.');
+  claimNoble(room,p,action.id);finishTurn(room);return;
+ }
+ switch(action.type){
+  case 'take': {
+   const choices=action.colors;
+   if(!Array.isArray(choices)||!choices.length||choices.length>3||choices.some(c=>!COLORS.includes(c)))throw Error('선택할 보석이 올바르지 않아요.');
+   const counts=Object.fromEntries(COLORS.map(c=>[c,choices.filter(x=>x===c).length]));
+   const doubles=Object.entries(counts).filter(([,n])=>n===2);
+   if(doubles.length){if(choices.length!==2||doubles.length!==1||g.supply[doubles[0][0]]<4)throw Error('같은 색 2개는 공급처에 4개 이상 있을 때만 가능해요.');}
+   else if(choices.length!==new Set(choices).size)throw Error('서로 다른 색만 골라주세요.');
+   else {const available=COLORS.filter(c=>g.supply[c]>0).length;if(choices.length!==Math.min(3,available))throw Error('가능하면 서로 다른 색 보석 3개를 가져와야 해요.');}
+   for(const c of choices)if(counts[c]>g.supply[c])throw Error('보석이 부족해요.');
+   for(const c of choices){p.tokens[c]++;g.supply[c]--;}
+   pushLog(room,`${p.name}님이 보석 ${choices.length}개를 가져갔어요.`);
+   break;
+  }
+  case 'reserve':{
+   if(p.reserved.length>=3)throw Error('예약 카드는 최대 3장입니다.');
+   const tier=Number(action.tier);if(![1,2,3].includes(tier))throw Error('단계가 잘못됐어요.');
+   let card;
+   if(action.blind){if(!g.decks[tier].length)throw Error('덱에 카드가 없어요.');card=g.decks[tier].pop();}
+   else {const idx=Number(action.index);if(!Number.isInteger(idx)||idx<0||idx>=g.market[tier].length)throw Error('카드를 찾을 수 없어요.');card=g.market[tier][idx];refill(g,tier,idx);}
+   p.reserved.push(card);
+   if(g.supply.gold){g.supply.gold--;p.tokens.gold++;}
+   pushLog(room,`${p.name}님이 ${tier}단계 카드를 예약했어요.`);break;
+  }
+  case 'buy':{
+   const idx=Number(action.index);let card;
+   if(action.source==='reserved')card=p.reserved[idx];
+   else if([1,2,3].includes(Number(action.tier)))card=g.market[Number(action.tier)][idx];
+   if(!card||!Number.isInteger(idx))throw Error('카드를 찾을 수 없어요.');
+   purchase(room,p,card,action.source==='reserved'?'reserved':'market',idx);break;
+  }
+  default:throw Error('알 수 없는 행동이에요.');
+ }
+ const total=ALL.reduce((s,c)=>s+p.tokens[c],0);
+ if(total>10){g.pendingDiscard=true;return;}
+ nextTurn(room);
+}
+function view(room,pid){const g=room.game;return {code:room.code,host:room.host,phase:room.phase,me:pid,players:room.players.map(p=>({...p,reserved:p.id===pid||room.phase==='finished'?p.reserved:p.reserved.map(()=>null),discounts:discounts(p)})),game:g?{...g,decks:Object.fromEntries([1,2,3].map(n=>[n,g.decks[n].length])),pendingNobles:g.pendingNobles,log:g.log}:null};}
+function send(ws,data){if(ws.readyState===1)ws.send(JSON.stringify(data));}
+function broadcast(room){for(const ws of room.sockets)send(ws,{type:'state',state:view(room,ws.pid)});}
+const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
+const server=http.createServer((req,res)=>{
+ const url=new URL(req.url,'http://localhost');const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);const file=path.resolve(ROOT,'.'+pathname);
+ if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
+ fs.readFile(file,(err,data)=>{if(err){res.writeHead(404);res.end('Not found');return;}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(data);});
+});
+const wss=new WebSocketServer({server});
+wss.on('connection',ws=>{
+ ws.on('message',data=>{let msg;try{msg=JSON.parse(data.toString());if(!msg||typeof msg!=='object')return;
+ const reply=(type,message)=>send(ws,{type,message});
+ if(msg.type==='create'||msg.type==='join'||msg.type==='reconnect'){
+  const name=String(msg.name||'플레이어').trim().slice(0,18)||'플레이어';let pid=String(msg.pid||'');let room;
+  if(msg.type==='create'){pid=crypto.randomUUID();room=createRoom(name,pid);}
+  else {room=ROOMS.get(String(msg.code||'').trim().toUpperCase());if(!room)throw Error('방을 찾을 수 없어요. 서버가 재시작됐을 수 있어요.');
+   let existing=room.players.find(p=>p.id===pid);
+   if(existing){existing.connected=true;}
+   else {if(msg.type==='reconnect')throw Error('참가 정보가 만료됐어요.');if(room.phase!=='lobby')throw Error('이미 게임이 시작된 방이에요.');if(room.players.length>=4)throw Error('방이 가득 찼어요.');pid=crypto.randomUUID();room.players.push(newPlayer(name,pid));}
+  }
+  if(ws.room){ws.room.sockets.delete(ws);}
+  ws.room=room;ws.pid=pid;room.sockets.add(ws);room.lastActivity=Date.now();
+  reply('session',JSON.stringify({code:room.code,pid}));broadcast(room);return;
+ }
+ const room=ws.room;if(!room||!ws.pid)throw Error('먼저 방에 참가해주세요.');
+ room.lastActivity=Date.now();const p=room.players.find(x=>x.id===ws.pid);if(!p)throw Error('참가자가 아닙니다.');
+ if(msg.type==='start'){if(room.host!==ws.pid)throw Error('방장만 시작할 수 있어요.');if(room.phase!=='lobby'&&room.phase!=='finished')throw Error('이미 진행 중입니다.');startGame(room);}
+ else if(msg.type==='action'){act(room,p,msg.action||{});}
+ else if(msg.type==='leave'){room.sockets.delete(ws);ws.room=null;if(room.phase==='lobby'){room.players=room.players.filter(x=>x.id!==p.id);if(room.host===p.id)room.host=room.players[0]?.id;if(!room.players.length)ROOMS.delete(room.code);}broadcast(room);reply('left','');return;}
+ else if(msg.type==='ping'){reply('pong','');return;}
+ else throw Error('알 수 없는 요청이에요.');
+ broadcast(room);
+ }catch(e){send(ws,{type:'error',message:e.message||'처리 중 오류가 발생했어요.'});}});
+ ws.on('close',()=>{const room=ws.room;if(!room)return;room.sockets.delete(ws);const p=room.players.find(x=>x.id===ws.pid);if(p)p.connected=[...room.sockets].some(s=>s.pid===ws.pid);broadcast(room);});
+});
+setInterval(()=>{const now=Date.now();for(const [code,r] of ROOMS){if(now-r.lastActivity>1000*60*60*6){for(const ws of r.sockets)ws.close();ROOMS.delete(code);}}},1000*60*15).unref();
+server.listen(PORT,'0.0.0.0',()=>console.log(`Gem Palace running on http://localhost:${PORT}`));
