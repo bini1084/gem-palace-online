@@ -43,3 +43,74 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .copyright{text-align:center;font-size:11px;color:#738496;margin-top:12px}
 @media (max-width:1100px){.landing{grid-template-columns:1fr}.center-grid{grid-template-columns:1fr}.market-row{grid-template-columns:86px repeat(4,minmax(0,1fr))}.card,.deck{min-height:220px}.self-columns{grid-template-columns:1fr}.reserved-list .card,.reserved-list .empty{min-height:170px}}
 @media (max-width:760px){.shell{padding:12px 10px 22px}.top{padding:10px 12px;align-items:flex-start}.brand{font-size:20px}.subbrand{font-size:11px}.topright{justify-content:flex-start}.hero h1{font-size:42px;letter-spacing:-1.5px}.gemshow{display:none}.panel{padding:18px}.lobbygrid{grid-template-columns:1fr}.roomcode{font-size:33px;letter-spacing:5px}.section-head{padding:12px}.section-inner{padding:12px}.opponent-grid{grid-template-columns:1fr}.player-substats{grid-template-columns:1fr 1fr}.supplygrid{grid-template-columns:repeat(3,1fr)}.market-row{grid-template-columns:1fr 1fr;gap:8px}.deck,.card{min-height:180px}.deck{grid-column:1/-1;min-height:140px}.card-title{font-size:16px}.point-badge{width:36px;height:36px;font-size:18px}.bonus-badge{padding:6px 8px;font-size:11px}.card-art{min-height:86px}.gem-mark{font-size:60px}.noble-grid{grid-template-columns:1fr 1fr}.self-columns{grid-template-columns:1fr}.reserved-list{grid-template-columns:1fr 1fr 1fr}.res small{display:none}}
+
+/* v3: PC 한 화면 카드 테이블. 높이는 뷰포트에 맞춰 자동 압축 */
+@media (min-width:1101px){
+  html,body,#app{height:100%;overflow:hidden}
+  .shell{height:100dvh;max-width:100%;display:flex;flex-direction:column;padding:8px 12px;overflow:hidden}
+  .top{flex:0 0 55px;min-height:55px;margin-bottom:7px;padding:5px 12px;border-radius:12px}
+  .logo{width:34px;height:34px;border-radius:9px}.brand{font-size:19px}.subbrand{font-size:9px}
+  .topright .pill,.topright .pillbtn{padding:7px 10px;font-size:11px}
+  .table-page{flex:1;min-height:0;display:grid;grid-template-rows:minmax(92px, 1.2fr) 34px minmax(0, 5.25fr) minmax(105px, 1.25fr);gap:7px}
+  .table-page > *, .center-grid, .mainboard, .rail.left{min-height:0}
+  .table-page .section{overflow:hidden;border-radius:11px}
+  .table-page .section-head{padding:5px 10px;font-size:11px;min-height:25px}
+  .table-page .section-inner{padding:6px 9px}
+  .opponent-zone{min-height:0}
+  .opponent-zone .section-head{height:24px}
+  .opponent-grid{height:calc(100% - 24px);grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
+  .opponent-grid .playerpanel{height:100%;min-height:0}
+  .playerpanel{padding:7px 9px;display:grid;grid-template-columns:minmax(115px,1fr) minmax(0,1.1fr) minmax(0,1fr);gap:5px 8px;align-items:center;border-radius:9px}
+  .player-topline{align-items:center;gap:5px}.player-ident{align-items:center;gap:5px}.playerpanel .avatar{width:27px;height:27px;font-size:10px}
+  .playerpanel .player-name{font-size:12px}.playerpanel .player-meta{font-size:9px;white-space:nowrap}
+  .playerpanel .scorebadge{min-width:42px;padding:4px 6px;border-radius:8px}.playerpanel .scorebadge span{font-size:8px}.playerpanel .scorebadge b{font-size:22px;margin:0}
+  .playerpanel .player-substats{display:none}
+  .playerpanel .resource-block{min-width:0;margin:0}.playerpanel .resource-title{font-size:10px;margin:0 0 4px}
+  .playerpanel .resources{gap:3px}.playerpanel .res{border-radius:6px;padding:3px 5px;gap:3px}.playerpanel .res small{display:none}.playerpanel .res b{font-size:12px}.playerpanel .dot{width:12px!important;height:12px!important;border-width:1px}
+  .statusbar{height:34px;padding:5px 12px;border-radius:8px;font-size:12px}.statusright{font-size:10px}
+  .center-grid{grid-template-columns:minmax(195px,18%) minmax(0,1fr);gap:7px;overflow:hidden}
+  .rail.left{gap:7px}.rail.left .section:first-child{flex:1;min-height:0}
+  .rail.left .section:last-child{flex:0 0 78px}
+  .rail.left .section:last-child .section-inner{padding:3px 8px}.rail.left .logentry{font-size:10px;padding:3px 0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.rail.left .logentry:nth-child(n+3){display:none}
+  .supplygrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.token-btn{padding:5px 3px;gap:2px;border-radius:7px;min-height:0}
+  .token-btn .dot{width:23px!important;height:23px!important}.token-btn b{font-size:16px}.token-btn span{font-size:10px}
+  .actions{margin-top:5px;gap:5px}.actions .btn{padding:7px 4px;font-size:10px}.rail .hint{font-size:9px;line-height:1.35;margin:5px 0 0}
+  .mainboard{display:grid;grid-template-rows:minmax(55px,.7fr) minmax(72px,1fr) repeat(3,minmax(0,1.4fr));gap:5px;overflow:hidden}
+  .mainboard>.section:first-child .section-head{display:none}
+  .mainboard>.section:first-child .section-inner{height:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;align-items:stretch}
+  .mainboard .scorerow{padding:5px 8px;font-size:11px;align-items:center;border-radius:7px}.mainboard .scorerow b{font-size:17px;color:#f4cf80}
+  .mainboard>.section:nth-child(2) .section-head{height:22px}
+  .mainboard>.section:nth-child(2) .section-inner{height:calc(100% - 22px);display:flex;gap:5px;align-items:stretch;overflow:hidden}
+  .mainboard .noble-grid .noble{flex:1;min-width:0;padding:5px 7px;border-radius:7px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px}
+  .mainboard .noble-scene{margin:0;gap:3px}.mainboard .noble-scene .crown{font-size:18px}.mainboard .noble-title{font-size:10px}.mainboard .noble-scene .micro{display:none}.mainboard .noble-points{font-size:15px}
+  .mainboard .noble-grid .costs{max-width:110px;gap:2px;justify-content:flex-end}.mainboard .noble-grid .cost{padding:2px 3px;font-size:10px;gap:2px}.mainboard .noble-grid .cost .dot{width:9px!important;height:9px!important;border-width:1px}
+  .market-tier{min-height:0;display:grid;grid-template-rows:17px minmax(0,1fr);gap:2px}
+  .market-tier .boardlabel{font-size:10px;letter-spacing:.6px;line-height:16px}
+  .market-row{min-height:0;height:100%;grid-template-columns:minmax(65px,.48fr) repeat(4,minmax(0,1fr));gap:5px}
+  .market-row .deck,.market-row .card{height:100%;min-height:0;border-radius:8px}
+  .market-row .deck{gap:2px}.market-row .deck .diamond{font-size:21px}.market-row .deck b{font-size:10px}.market-row .deck small{font-size:9px}
+  .market-row .card{display:grid;grid-template-rows:28px minmax(0,1fr) auto}
+  .market-row .card-header{padding:3px 6px;gap:4px}.market-row .point-badge{width:23px;height:23px;border-radius:5px;font-size:13px}
+  .market-row .bonus-badge{padding:1px 4px;font-size:9px;gap:2px}.market-row .bonus-badge .dot{width:11px!important;height:11px!important}.market-row .bonus-badge span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .market-row .card-art{min-height:0;padding:0 7px 2px;justify-content:center}
+  .market-row .card-title{font-size:12px;line-height:1.1}.market-row .card-sub{font-size:9px}.market-row .gem-mark{font-size:40px;top:-10px;right:3px}
+  .market-row .card-bottom{padding:3px 6px 4px}.market-row .cost-label{display:none}.market-row .costs{gap:2px}.market-row .cost{padding:2px 4px;font-size:10px;gap:2px}.market-row .cost .dot{width:10px!important;height:10px!important;border-width:1px}.market-row .card-status{font-size:9px;margin-top:1px}
+  .self-zone .section-head{height:24px}.self-zone .section-inner{height:calc(100% - 24px);display:grid;grid-template-columns:1.7fr 1fr;gap:7px;overflow:hidden}
+  .self-zone .playerpanel{min-height:0;height:100%}
+  .self-zone .self-columns{min-width:0;display:block}.self-zone .self-columns>.boardlabel{margin:0}.self-zone .self-columns>.boardlabel,.self-zone .self-columns .boardlabel{font-size:10px;margin-bottom:4px}
+  .self-zone .self-columns>div:nth-child(2){display:none}
+  .self-zone .reserved-list{height:calc(100% - 19px);gap:5px}.self-zone .reserved-list .card,.self-zone .reserved-list .empty{min-height:0;height:100%;border-radius:7px}
+  .self-zone .reserved-list .card-header{padding:2px 4px}.self-zone .reserved-list .point-badge{width:20px;height:20px;font-size:11px}.self-zone .reserved-list .bonus-badge{padding:2px;font-size:9px}.self-zone .reserved-list .bonus-badge span{display:none}
+  .self-zone .reserved-list .card-art{min-height:0;padding:1px 4px}.self-zone .reserved-list .card-title{font-size:10px}.self-zone .reserved-list .card-sub{display:none}.self-zone .reserved-list .gem-mark{font-size:30px;top:0}.self-zone .reserved-list .card-bottom{padding:2px 4px}.self-zone .reserved-list .cost-label{display:none}.self-zone .reserved-list .cost{font-size:9px;padding:2px 3px}.self-zone .reserved-list .cost .dot{width:9px!important;height:9px!important}
+  .self-zone .empty{font-size:10px}
+  .copyright{font-size:9px;margin-top:3px;flex:0 0 11px;line-height:11px}
+}
+@media (min-width:1101px) and (max-height:800px){
+  .shell{padding:5px 10px}.top{flex-basis:46px;min-height:46px;margin-bottom:5px}.table-page{grid-template-rows:minmax(80px,1fr) 29px minmax(0,5.3fr) minmax(90px,1.15fr);gap:5px}
+  .section-head{padding:4px 8px}.statusbar{height:29px}.mainboard{grid-template-rows:minmax(42px,.6fr) minmax(57px,.85fr) repeat(3,minmax(0,1.4fr));gap:3px}
+  .market-tier{grid-template-rows:14px minmax(0,1fr)}.market-tier .boardlabel{line-height:13px}
+  .mainboard .noble-grid .noble{padding:3px 5px}.mainboard .noble-grid .cost{padding:1px 2px}
+  .opponent-grid .playerpanel,.self-zone .playerpanel{padding:4px 6px}.playerpanel .res{padding:2px 4px}
+  .rail.left .section:last-child{flex-basis:60px}.rail.left .hint{display:none}.token-btn{padding:3px 2px}.token-btn .dot{width:19px!important;height:19px!important}.token-btn b{font-size:14px}
+  .self-zone .section-head{height:21px}.self-zone .section-inner{height:calc(100% - 21px)}
+}
