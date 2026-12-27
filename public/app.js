@@ -126,6 +126,39 @@ function lobby(){
   </div>`;
 }
 
+function drawRoom(){
+  const d=state.draw;
+  const myChoice=d.choices.find(x=>x.pid===state.me);
+  const remaining=state.players.length-d.choices.length;
+  return `<div class="panel draw-room">
+    <div class="eyebrow">FIRST PLAYER DRAW</div>
+    <h1>운명의 카드 뽑기</h1>
+    <p>각자 뒷면 카드 1장을 직접 선택하세요. <strong>높은 숫자를 뽑은 순서대로</strong> 게임을 시작해요.</p>
+    <div class="draw-board">${d.cards.map(c=>{
+      const owner=d.choices.find(x=>x.slot===c.slot);
+      const player=owner?state.players.find(x=>x.id===owner.pid):null;
+      return `<button class="draw-card ${owner?'revealed':''} ${owner?.pid===state.me?'mine':''}" data-click="draw" data-slot="${c.slot}" ${myChoice||owner?'disabled':''}>
+        ${owner?`<span class="draw-value">${owner.value}</span><span class="draw-owner">${escape(player?.name||'플레이어')}</span>`:'<span class="draw-symbol">✦</span><span class="draw-back">카드 뽑기</span>'}
+      </button>`;
+    }).join('')}</div>
+    <div class="draw-waiting">${myChoice?`내 카드 <b>${myChoice.value}</b> 확인 완료 · 다른 플레이어 ${remaining}명 대기 중`:'원하는 카드를 한 장 클릭하세요.'}</div>
+    <div class="draw-results">${state.players.map(p=>{
+      const card=d.choices.find(c=>c.pid===p.id);
+      return `<div><span>${escape(p.name)}</span><b>${card?`카드 ${card.value}`:'선택 대기'}</b></div>`;
+    }).join('')}</div>
+  </div>`;
+}
+
+function fitBoard(){
+  const el=document.querySelector('#board-stage');
+  if(!el)return;
+  const w=1440,h=900;
+  const scale=Math.min(window.innerWidth/w,window.innerHeight/h);
+  el.style.transform=`scale(${scale})`;
+  el.style.left=`${Math.max(0,(window.innerWidth-w*scale)/2)}px`;
+  el.style.top=`${Math.max(0,(window.innerHeight-h*scale)/2)}px`;
+}
+
 function timerBadge(active){
   if(!active || state?.phase!=='playing') return '';
   const sec=remainingSec();
@@ -301,7 +334,20 @@ function modalHtml(){
 }
 
 function render(){
-  app.innerHTML=`<div class="shell">${header()}${!state?landing():state.phase==='lobby'?lobby():board()}${modalHtml()}<div class="copyright">보석의 궁전은 독립 제작된 웹게임입니다. ${!connected?'서버 재연결 중…':''}</div></div>`;
+  const isBoard=state?.phase==='playing'||state?.phase==='finished';
+  const content=`${header()}${!state?landing():state.phase==='lobby'?lobby():state.phase==='drawing'?drawRoom():board()}${modalHtml()}<div class="copyright">보석의 궁전은 독립 제작된 웹게임입니다. ${!connected?'서버 재연결 중…':''}</div>`;
+  app.innerHTML=isBoard?`<div class="fit-viewport"><div class="shell board-shell" id="board-stage">${content}</div></div>`:`<div class="shell">${content}</div>`;
+  fitBoard();
+}
+
+function refreshTimers(){
+  if(state?.phase!=='playing')return;
+  const sec=remainingSec();
+  const text=mmss(sec);
+  document.querySelectorAll('.turn-clock,.status-timer').forEach(el=>{
+    el.textContent=el.classList.contains('turn-clock')?`⏱ ${text}`:text;
+    el.classList.toggle('danger',sec<=10);
+  });
 }
 
 app.addEventListener('input',e=>{ if(e.target.id==='name'){ name=e.target.value; localStorage.setItem('gp-name',name); } });
@@ -323,6 +369,7 @@ app.addEventListener('click',async e=>{
       break;
     }
     case 'start': modal=null; send({type:'start'}); break;
+    case 'draw': send({type:'draw',slot:Number(target.dataset.slot)}); break;
     case 'leave': if(!confirm('방에서 나갈까요?')) return; send({type:'leave'}); break;
     case 'copy': {
       const link=`${location.origin}${location.pathname}?room=${state.code}`;
@@ -356,7 +403,8 @@ app.addEventListener('click',async e=>{
   }
 });
 
-setInterval(()=>{ if(state?.phase==='playing') render(); },1000);
+setInterval(refreshTimers,200);
+window.addEventListener('resize',fitBoard);
 render();
 syncMusic();
 connect();
