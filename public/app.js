@@ -170,6 +170,14 @@ function drawRoom(){
   </div>`;
 }
 
+
+function drawResultRoom(){
+  const draws=state.game?.orderDraws||[];
+  const first=draws[0];
+  const remain=Math.max(0, Math.ceil(((state.drawResultEndsAt||Date.now())-Date.now())/1000));
+  return `<div class="panel draw-room result-room"><div class="eyebrow">ORDER REVEALED</div><h1>선 플레이어 공개</h1><p><strong>${escape(first?.name||'')}</strong>님이 선 플레이어예요. 잠시 후 게임이 시작됩니다.</p><div class="result-cards">${draws.map((d,i)=>`<div class="result-card ${i===0?'first':''} ${d.id===state.me?'me':''}"><span class="rank">${i+1}순서</span><b>${escape(d.name)}</b><div class="result-value">${d.value}</div><small>${i===0?'선 플레이어':''}</small></div>`).join('')}</div><div class="draw-waiting">${remain}초 후 자동으로 게임이 시작돼요.</div></div>`;
+}
+
 function fitBoard(){
   const wrap=document.querySelector('.fit-viewport');
   const el=document.querySelector('#board-stage');
@@ -189,11 +197,8 @@ function timerBadge(active){ if(!active || state?.phase!=='playing') return ''; 
 
 function resourceMatrix(p){
   return `<div class="resource-matrix">
-    <div class="rm-label">보석</div>
-    ${ALL.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.tokens[c]||0}</b></div>`).join('')}
-    <div class="rm-label">보유 카드</div>
-    ${COLORS.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.discounts[c]||0}</b></div>`).join('')}
-    <div class="rm-cell gold-empty"></div>
+    <div class="rm-row"><div class="rm-label">보석</div>${ALL.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.tokens[c]||0}</b></div>`).join('')}</div>
+    <div class="rm-row"><div class="rm-label">보유 카드</div>${COLORS.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.discounts[c]||0}</b></div>`).join('')}<div class="rm-cell empty-slot"></div></div>
   </div>`;
 }
 
@@ -214,7 +219,7 @@ function tierLabel(tier){ return ['','Ⅰ 초급 상인','Ⅱ 숙련 상인','�
 function tierTitle(tier){ return ['','수습 상인','숙련 상인','왕실 상인'][tier]; }
 
 function overlayCosts(card){
-  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<div class="need-item"><b>${card.cost[c]}</b>${dot(c,14)}</div>`).join('');
+  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<span class="need-inline"><b>${card.cost[c]}</b>${dot(c,14)}</span>`).join('');
 }
 
 function cardHtml(card,source,index,tier,compact=false){
@@ -225,10 +230,10 @@ function cardHtml(card,source,index,tier,compact=false){
   return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compact?'compact':''} ${isNew?'spawnfx':''} ${buying?'buying':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
     <div class="card-scene"></div>
     <div class="card-shade"></div>
-    <div class="card-toprow"><div class="card-score-overlay">${card.points||0}</div><div class="card-bonus-overlay">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div></div>
+    <div class="card-score-badge">${card.points||0}</div>
+    <div class="card-bonus-corner">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div>
     <div class="card-nameblock"><div class="card-title">${tierTitle(tier)}</div><div class="card-sub">${NAME[card.color]} 계열 카드</div></div>
-    <div class="need-stack">${overlayCosts(card)}</div>
-    <div class="card-afford-inline ${afford?'ok':'need'}">${afford?'구매 가능':'보석 필요'}</div>
+    <div class="card-costbar">${overlayCosts(card)}</div>
   </button>`;
 }
 
@@ -290,13 +295,18 @@ function modalHtml(){
 }
 
 function render(){
-  const isBoard=state?.phase==='playing'||state?.phase==='finished';
-  const content=`${header()}${!state?landing():state.phase==='lobby'?lobby():state.phase==='drawing'?drawRoom():board()}${modalHtml()}<div class="copyright">보석의 궁전은 독립 제작된 웹게임입니다. ${!connected?'서버 재연결 중…':''}</div>`;
+  const isBoard=state?.phase==='playing'||state?.phase==='finished'||state?.phase==='draw-result';
+  const content=`${header()}${!state?landing():state.phase==='lobby'?lobby():state.phase==='drawing'?drawRoom():state.phase==='draw-result'?drawResultRoom():board()}${modalHtml()}<div class="copyright">보석의 궁전은 독립 제작된 웹게임입니다. ${!connected?'서버 재연결 중…':''}</div>`;
   app.innerHTML=isBoard?`<div class="fit-viewport"><div class="shell board-shell" id="board-stage">${content}</div></div>`:`<div class="shell">${content}</div>`;
   fitBoard();
 }
 
 function refreshTimers(){
+  if(state?.phase==='draw-result'){
+    const el=document.querySelector('.draw-waiting');
+    if(el){ const remain=Math.max(0, Math.ceil(((state.drawResultEndsAt||Date.now())-Date.now())/1000)); el.textContent=`${remain}초 후 자동으로 게임이 시작돼요.`; }
+    return;
+  }
   if(state?.phase!=='playing') return;
   const sec=remainingSec(); const text=mmss(sec);
   document.querySelectorAll('.turn-clock,.status-timer').forEach(el=>{ el.textContent=el.classList.contains('turn-clock')?`⏱ ${text}`:text; el.classList.toggle('danger',sec<=10); });

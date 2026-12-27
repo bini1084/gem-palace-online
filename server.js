@@ -11,6 +11,7 @@ const COLORS = ['white','blue','green','red','black'];
 const ALL = [...COLORS, 'gold'];
 const ROOMS = new Map();
 const TURN_DURATION_MS = 60_000;
+const DRAW_RESULT_MS = 4000;
 
 const rand = n => crypto.randomInt(n);
 const shuffle = a => { for(let i=a.length-1;i>0;i--){ const j=rand(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; };
@@ -83,6 +84,7 @@ function beginDraw(room){
   const values=shuffle([1,2,3,4,5,6,7,8,9,10]);
   room.draw={cards:values.map((value,slot)=>({slot,value})), choices:[]};
   room.game=null;
+  room.drawResultEndsAt=null;
   room.phase='drawing';
 }
 
@@ -108,11 +110,22 @@ function startGameAfterDraw(room){
  room.game={
    supply:tokenSet(n),decks,market,nobles:makeNobles(n+1),turn:0,round:0,finalRound:null,pendingDiscard:null,pendingNobles:null,
    log:['게임이 시작됐어요. 보석의 주인이 되어보세요!'],winner:null,
-   orderDraws:sortedDraws,turnDurationMs:TURN_DURATION_MS,turnEndsAt:Date.now()+TURN_DURATION_MS
+   orderDraws:sortedDraws,turnDurationMs:TURN_DURATION_MS,turnEndsAt:null
  };
- room.phase='playing';
+ room.phase='draw-result';
+ room.drawResultEndsAt=Date.now()+DRAW_RESULT_MS;
  pushLog(room,`선 정하기: ${sortedDraws.map((d,i)=>`${i+1}위 ${d.name}(${d.value})`).join(' · ')}`);
- pushLog(room,`${room.players[0].name}님이 선 플레이어입니다. 각 차례 제한 시간은 1분입니다.`);
+ pushLog(room,`${room.players[0].name}님이 선 플레이어입니다. 잠시 후 게임을 시작합니다.`);
+}
+
+function maybeStartAfterDrawResult(room){
+  if(room.phase!=='draw-result' || !room.drawResultEndsAt || Date.now()<room.drawResultEndsAt) return false;
+  room.phase='playing';
+  room.drawResultEndsAt=null;
+  resetTurnTimer(room.game);
+  pushLog(room,`${room.players[0].name}님부터 시작합니다. 각 차례 제한 시간은 1분입니다.`);
+  room.lastActivity=Date.now();
+  return true;
 }
 
 function purchase(room,p,card,origin,idx){
@@ -245,6 +258,7 @@ function view(room,pid){
   return {
     code:room.code,host:room.host,phase:room.phase,me:pid,
     draw:room.phase==='drawing'?{cards:room.draw.cards.map(c=>({slot:c.slot,taken:room.draw.choices.some(x=>x.slot===c.slot)})),choices:room.draw.choices.map(x=>({pid:x.pid,slot:x.slot,value:x.value}))}:null,
+    drawResultEndsAt: room.phase==='draw-result' ? room.drawResultEndsAt : null,
     players:room.players.map(p=>({...p,reserved:p.id===pid||room.phase==='finished'?p.reserved:p.reserved.map(()=>null),discounts:discounts(p)})),
     game:g?{...g,decks:Object.fromEntries([1,2,3].map(n=>[n,g.decks[n].length])),pendingNobles:g.pendingNobles,log:g.log}:null
   };
@@ -278,7 +292,7 @@ wss.on('connection',ws=>{
  room.lastActivity=Date.now();const p=room.players.find(x=>x.id===ws.pid);if(!p)throw Error('참가자가 아닙니다.');
  if(msg.type==='start'){if(room.host!==ws.pid)throw Error('방장만 시작할 수 있어요.');if(room.phase!=='lobby'&&room.phase!=='finished')throw Error('이미 진행 중입니다.');beginDraw(room);}
  else if(msg.type==='draw'){chooseOrderCard(room,p,Number(msg.slot));}
- else if(msg.type==='action'){if(handleTurnTimeout(room))throw Error('시간이 종료되어 다음 턴으로 넘어갔어요.');act(room,p,msg.action||{});}
+ else if(msg.type==='action'){if(maybeStartAfterDrawResult(room)) throw Error('순서 공개가 끝나고 게임이 시작되었어요.'); if(handleTurnTimeout(room))throw Error('시간이 종료되어 다음 턴으로 넘어갔어요.');act(room,p,msg.action||{});}
  else if(msg.type==='leave'){room.sockets.delete(ws);ws.room=null;if(room.phase==='lobby'){room.players=room.players.filter(x=>x.id!==p.id);if(room.host===p.id)room.host=room.players[0]?.id;if(!room.players.length)ROOMS.delete(room.code);}broadcast(room);reply('left','');return;}
  else if(msg.type==='ping'){reply('pong','');return;}
  else throw Error('알 수 없는 요청이에요.');
@@ -291,6 +305,7 @@ setInterval(()=>{
   const now=Date.now();
   for(const [code,r] of ROOMS){
     if(now-r.lastActivity>1000*60*60*6){for(const ws of r.sockets)ws.close();ROOMS.delete(code);continue;}
+    if(r.phase==='draw-result' && maybeStartAfterDrawResult(r)) { broadcast(r); continue; }
     if(r.phase==='playing' && handleTurnTimeout(r)) broadcast(r);
   }
 },1000).unref();
