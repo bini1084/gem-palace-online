@@ -149,6 +149,7 @@ function cardHtml(card,source,index,tier,compact=false){
       <div class="bonus-badge">${dot(card.color,18)}<span>${NAME[card.color]} 할인</span></div>
     </div>
     <div class="card-art">
+      <div class="gem-art-frame"></div>
       <div class="gem-mark">${ICON[card.color]}</div>
       <div class="card-title">${title}</div>
       <div class="card-sub">${NAME[card.color]} 계열 카드</div>
@@ -163,7 +164,7 @@ function cardHtml(card,source,index,tier,compact=false){
 
 function nobleHtml(n){
   return `<div class="noble">
-    <div class="noble-scene"><span class="crown">♛</span><div><div class="noble-title">귀족 방문</div><div class="micro light">조건 달성 시 +3점</div></div><b class="noble-points">3</b></div>
+    <div class="noble-scene"><span class="noble-avatar"></span><span class="crown">♛</span><div><div class="noble-title">귀족 방문</div><div class="micro light">조건 달성 시 +3점</div></div><b class="noble-points">3</b></div>
     ${costs(n,'req',true)}
   </div>`;
 }
@@ -171,7 +172,7 @@ function nobleHtml(n){
 function tokenSupply(){
   const g=state.game;
   return `<section class="section">
-    <div class="section-head">보석 공급처 <span class="micro">${selected.length}/3 선택</span></div>
+    <div class="section-head shop-header"><span class="shop-title">💎 왕실 보석 상점</span><span class="micro">${selected.length}/3 선택</span></div>
     <div class="section-inner">
       <div class="supplygrid">${ALL.map(c=>`<button class="token-btn ${selected.includes(c)?'sel':''}" data-click="token" data-color="${c}" ${(!canAct()||c==='gold'||g.supply[c]===0)?'disabled':''}>${dot(c,36)}<b>${g.supply[c]}</b><span>${NAME[c]}</span>${selected.includes(c)?`<em>${selected.filter(x=>x===c).length}개</em>`:''}</button>`).join('')}</div>
       <div class="actions"><button class="btn smallbtn" data-click="clear" ${!selected.length?'disabled':''}>선택 초기화</button><button class="btn primary smallbtn" data-click="take" ${!selected.length?'disabled':''}>보석 가져오기</button></div>
@@ -235,7 +236,7 @@ function board(){
   return `<div class="table-page">
     <section class="opponent-zone section">
       <div class="section-head">상대 플레이어 <span class="micro">위쪽에 상대, 아래쪽에 나</span></div>
-      <div class="section-inner opponent-grid">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div>
+      <div class="section-inner opponent-grid opponents-${opponents.length}">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div>
     </section>
 
     <div class="statusbar ${turn()?'myturn':''}">
