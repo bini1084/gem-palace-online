@@ -239,3 +239,30 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .playerpanel .res b{font-size:17px}
   .playerpanel .dot{width:19px!important;height:19px!important}
 }
+
+/* V6: 색상별 단독 보석 아트. 구매 비용과 점수 가독성 유지. */
+.card.color-white{--gem-img:url('/art/white-gem.webp');--gem-edge:#d8b680;--gem-dark:#5e4637;--gem-mid:#a37b57}
+.card.color-blue{--gem-img:url('/art/blue-gem.webp');--gem-edge:#589bfa;--gem-dark:#071c57;--gem-mid:#134ba2}
+.card.color-green{--gem-img:url('/art/green-gem.webp');--gem-edge:#55dfa4;--gem-dark:#043f30;--gem-mid:#086d50}
+.card.color-red{--gem-img:url('/art/red-gem.webp');--gem-edge:#ff7483;--gem-dark:#590916;--gem-mid:#a60d2e}
+.card.color-black{--gem-img:url('/art/black-gem.webp');--gem-edge:#a7adbe;--gem-dark:#080910;--gem-mid:#242935}
+.card.color-white,.card.color-blue,.card.color-green,.card.color-red,.card.color-black{
+  background:linear-gradient(145deg,var(--gem-mid),var(--gem-dark));
+  color:#fff;border:1.5px solid var(--gem-edge);box-shadow:inset 0 0 0 1px #ffffff18,0 8px 20px #0005;
+}
+.card .card-art{isolation:isolate;color:#fff;text-shadow:0 2px 4px #000b}
+.card .gem-art-frame,.card.color-white .gem-art-frame,.card.color-blue .gem-art-frame,.card.color-green .gem-art-frame,.card.color-red .gem-art-frame,.card.color-black .gem-art-frame{
+  position:absolute;inset:-8px -3px -8px 28%;border-radius:8px;background-image:var(--gem-img);background-position:center;background-size:cover;
+  filter:none;opacity:.98;z-index:-1;box-shadow:inset 30px 0 22px -5px var(--gem-dark);
+}
+.card .card-art:after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,var(--gem-dark) 0%,#0005 38%,transparent 90%);pointer-events:none}
+.card .card-title,.card .card-sub{position:relative;color:white;text-shadow:0 2px 4px #000e}
+.card .gem-mark{display:none}
+.card .card-header{position:relative;z-index:1;background:linear-gradient(90deg,var(--gem-dark),var(--gem-mid))}
+.card .point-badge{background:#f8eddc;color:#242029;border-color:#fff8;font-weight:900}
+.card .bonus-badge{background:#081421d9;color:#fff;border:1px solid #ffffff50;text-shadow:none}
+.card .card-bottom{background:linear-gradient(90deg,#081321eb,var(--gem-dark));color:#fff;border-top:1px solid #ffffff38;position:relative;z-index:1}
+.card .cost-label{color:#ece9df}
+.card .cost{background:#f7f2e9;color:#18232e;border:1px solid #fff;border-radius:7px;text-shadow:none}
+.card .buyok{color:#89f1ad}.card .buyneed{color:#ffb4ba}
+.card.afford{border-color:#89f1ad;box-shadow:0 0 0 2px #89f1ad66,0 12px 22px #0007}

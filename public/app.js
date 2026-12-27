@@ -129,10 +129,10 @@ function playerSummary(p,index,self=false){
     </div>
     <div class="player-substats">
       <div class="statbox"><span>보유 보석</span><b>${sumTokens(p)} / 10</b></div>
-      <div class="statbox"><span>할인 카드</span><b>${p.bought.length}</b></div>
+      <div class="statbox"><span>획득 카드</span><b>${p.bought.length}</b></div>
     </div>
     <div class="resource-block"><div class="resource-title">보석</div><div class="resources bigrow">${ALL.map(c=>chip(c,p.tokens[c]||0,'big')).join('')}</div></div>
-    <div class="resource-block"><div class="resource-title">할인</div><div class="resources bigrow">${COLORS.map(c=>chip(c,p.discounts[c]||0,'big')).join('')}</div></div>
+    <div class="resource-block"><div class="resource-title">보유 카드</div><div class="resources bigrow">${COLORS.map(c=>chip(c,p.discounts[c]||0,'big')).join('')}</div></div>
   </div>`;
 }
 
@@ -146,7 +146,7 @@ function cardHtml(card,source,index,tier,compact=false){
   return `<button class="card color-${card.color} ${afford?'afford':''} ${compact?'compact':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
     <div class="card-header">
       <div class="point-badge">${card.points||0}</div>
-      <div class="bonus-badge">${dot(card.color,18)}<span>${NAME[card.color]} 할인</span></div>
+      <div class="bonus-badge">${dot(card.color,18)}<span>${NAME[card.color]} 카드</span></div>
     </div>
     <div class="card-art">
       <div class="gem-art-frame"></div>
@@ -214,7 +214,7 @@ function selfZone(){
           <div class="boardlabel">플레이 도움말</div>
           <div class="guidebox">
             <div>• 카드 비용은 아래 보석 숫자를 확인</div>
-            <div>• 내 할인은 카드 구매 시 자동 적용</div>
+            <div>• 보유 카드의 보석 문양만큼 구매 비용 자동 차감</div>
             <div>• 15점 달성 후 라운드 종료 시 승부 결정</div>
             <div>• 귀족은 조건 달성 시 자동 방문</div>
           </div>
@@ -271,7 +271,7 @@ function modalHtml(){
     const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index];
     if(!c) return '';
     const afford=payable(c,my());
-    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보유 ${(my().tokens[color]||0)} / 할인 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 비용이 이후 카드부터 1개 할인됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
+    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보유 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 문양 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
   }
   if(modal.kind==='discard'){
     const p=my(); const excess=sumTokens(p)-10; const removed=ALL.reduce((a,c)=>a+(discard[c]||0),0);
