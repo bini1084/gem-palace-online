@@ -266,3 +266,74 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .card .cost{background:#f7f2e9;color:#18232e;border:1px solid #fff;border-radius:7px;text-shadow:none}
 .card .buyok{color:#89f1ad}.card .buyneed{color:#ffb4ba}
 .card.afford{border-color:#89f1ad;box-shadow:0 0 0 2px #89f1ad66,0 12px 22px #0007}
+
+/* V7: 카드 풀아트 오버레이 + 단계별 씬 + 타이머/턴 강조 */
+.initiative-strip{display:flex;flex-wrap:wrap;gap:8px}
+.draw-chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid #5d6b83;border-radius:12px;background:linear-gradient(145deg,#0f2030,#15283b)}
+.draw-chip span{font-size:11px;color:#cbd7ea}
+.draw-chip b{font-size:14px;color:#fff2ca}
+.draw-chip small{font-size:11px;color:#9eb2cf}
+.draw-chip.first{border-color:#ddb76e;box-shadow:0 0 0 1px #ddb76e44,inset 0 0 22px #d2a24c20}
+.turn-clock,.status-timer{display:inline-flex;align-items:center;justify-content:center;min-width:74px;padding:4px 8px;border-radius:999px;background:#102234;border:1px solid #5a7597;color:#ebf6ff;font-weight:900;letter-spacing:.5px}
+.turn-clock.danger,.status-timer.danger{background:#40161d;border-color:#ff7f8b;color:#ffd7dc;box-shadow:0 0 12px #ff6b7b33}
+.playerpanel.active{border-color:#f5cb7a!important;box-shadow:0 0 0 1px #f5cb7a55,inset 0 0 32px #c78f2028,0 0 24px #0007;position:relative}
+.playerpanel.active::after{content:'';position:absolute;inset:0;border-radius:16px;pointer-events:none;box-shadow:inset 0 0 0 2px #f0c56d66}
+.self-zone.active-turn-zone{border-color:#e4c471!important;box-shadow:0 0 0 1px #e4c47155,inset 0 0 44px #9f7a1630}
+.turn-emphasis{margin-left:8px;color:#ffd88a;font-weight:900}
+
+.card.newlook{position:relative;overflow:hidden;min-height:118px;background:#0c1523;border:1.5px solid rgba(255,255,255,.18);border-radius:12px;padding:0;display:block;text-align:left}
+.card.newlook.compact{min-height:104px}
+.card.newlook .card-scene,.card.newlook .card-shade,.card.newlook .card-nameblock,.card.newlook .card-score-overlay,.card.newlook .card-bonus-overlay,.card.newlook .need-stack,.card.newlook .card-afford-inline{position:absolute}
+.card.newlook .card-scene{inset:0;background-position:center;background-size:cover;opacity:1}
+.card.newlook .card-shade{inset:0;background:linear-gradient(90deg,rgba(7,10,18,.82) 0%,rgba(7,10,18,.35) 35%,rgba(7,10,18,.1) 100%),linear-gradient(180deg,rgba(0,0,0,.12) 0%,rgba(0,0,0,.3) 100%)}
+.card.newlook .card-score-overlay{top:6px;left:10px;font-size:34px;line-height:1;color:#fff;text-shadow:0 2px 8px #000,0 0 10px rgba(0,0,0,.5);font-weight:900}
+.card.newlook .card-bonus-overlay{top:8px;right:10px;display:flex;align-items:center;gap:4px;color:#fff;font-size:11px;font-weight:800;text-shadow:0 2px 6px #000}
+.card.newlook .card-bonus-overlay .dot{box-shadow:0 0 8px rgba(0,0,0,.65)}
+.card.newlook .card-nameblock{left:50px;top:18px;color:#fff;text-shadow:0 2px 8px #000}
+.card.newlook .card-title{font-size:24px;font-weight:900;line-height:1.05;margin:0}
+.card.newlook .card-sub{font-size:12px;font-weight:700;opacity:.96;margin-top:2px}
+.card.newlook .need-stack{left:10px;bottom:10px;display:flex;flex-direction:column;gap:4px;z-index:2}
+.card.newlook .need-item{display:flex;align-items:center;gap:4px;color:#fff;font-size:16px;font-weight:900;text-shadow:0 2px 6px #000,0 0 10px rgba(0,0,0,.7)}
+.card.newlook .need-item b{min-width:14px;text-align:right}
+.card.newlook .need-item .dot{box-shadow:0 0 9px rgba(0,0,0,.65);border-width:2px!important}
+.card.newlook .card-afford-inline{right:10px;bottom:10px;font-size:12px;font-weight:900;color:#fff;text-shadow:0 2px 6px #000}
+.card.newlook .card-afford-inline.ok{color:#a6ffbb}.card.newlook .card-afford-inline.need{color:#ffd0d5}
+.card.newlook.afford{box-shadow:0 0 0 2px rgba(140,240,170,.45),0 10px 24px rgba(0,0,0,.45)}
+.card.newlook:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 10px 22px rgba(0,0,0,.45)}
+
+/* 색상/단계별 카드 배경 */
+.card.newlook.color-white{--card-accent:#efe5cf;--gem:url('/art/white-gem.webp')}
+.card.newlook.color-blue{--card-accent:#5ea9ff;--gem:url('/art/blue-gem.webp')}
+.card.newlook.color-green{--card-accent:#54e1ad;--gem:url('/art/green-gem.webp')}
+.card.newlook.color-red{--card-accent:#ff7f8f;--gem:url('/art/red-gem.webp')}
+.card.newlook.color-black{--card-accent:#b6bcc9;--gem:url('/art/black-gem.webp')}
+.card.newlook{border-color:var(--card-accent);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 8px 20px rgba(0,0,0,.34)}
+.card.newlook.tier-1 .card-scene{background-image:linear-gradient(90deg,rgba(15,18,26,.55),rgba(15,18,26,.12)),var(--gem);background-size:cover,cover;background-position:center,center}
+.card.newlook.tier-2 .card-scene{background-image:linear-gradient(90deg,rgba(8,12,20,.65),rgba(8,12,20,.25) 45%,rgba(8,12,20,.1)),var(--gem),url('/art/merchant.webp');background-size:cover,68% 100%,cover;background-position:center,right center,left center}
+.card.newlook.tier-3 .card-scene{background-image:linear-gradient(90deg,rgba(8,12,20,.64),rgba(8,12,20,.18) 40%,rgba(8,12,20,.08)),var(--gem),url('/art/palace.webp');background-size:cover,65% 100%,cover;background-position:center,right center,center}
+.card.newlook.tier-2 .card-shade{background:linear-gradient(90deg,rgba(9,10,16,.88) 0%,rgba(9,10,16,.42) 42%,rgba(9,10,16,.12) 100%)}
+.card.newlook.tier-3 .card-shade{background:linear-gradient(90deg,rgba(11,10,17,.88) 0%,rgba(11,10,17,.45) 44%,rgba(11,10,17,.14) 100%)}
+.card.newlook.compact .card-title{font-size:18px}.card.newlook.compact .card-score-overlay{font-size:28px}.card.newlook.compact .need-item{font-size:14px}.card.newlook.compact .card-sub{font-size:11px}
+
+.reserved-list .card.newlook{min-height:96px}
+.reserved-list .card.newlook .card-title{font-size:16px}
+.reserved-list .card.newlook .card-score-overlay{font-size:26px}
+.reserved-list .card.newlook .need-item{font-size:13px}
+
+@media (min-width:1101px){
+  .market-row .card.newlook{min-height:116px}
+  .market-row .card.newlook .card-title{font-size:22px}
+  .market-row .card.newlook .card-score-overlay{font-size:34px}
+  .market-row .card.newlook .need-item{font-size:16px}
+}
+@media (min-width:1101px) and (max-height:800px){
+  .market-row .card.newlook{min-height:106px}
+  .market-row .card.newlook .card-title{font-size:19px}
+  .market-row .card.newlook .card-score-overlay{font-size:30px}
+  .market-row .card.newlook .need-item{font-size:14px}
+}
+@media (max-width:1100px){
+  .card.newlook{min-height:130px}
+  .card.newlook .card-title{font-size:24px}
+  .card.newlook .need-item{font-size:17px}
+}

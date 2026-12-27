@@ -2,7 +2,6 @@ const COLORS=['white','blue','green','red','black'];
 const ALL=[...COLORS,'gold'];
 const NAME={white:'진주',blue:'사파이어',green:'에메랄드',red:'루비',black:'오닉스',gold:'황금'};
 const HEX={white:'#d9d6ce',blue:'#3694ff',green:'#31c28b',red:'#ff6676',black:'#424756',gold:'#f0c35d'};
-const ICON={white:'◇',blue:'✦',green:'✦',red:'✦',black:'✦',gold:'★'};
 const app=document.querySelector('#app');
 const music=new Audio('/palace-theme.ogg');
 music.loop=true;
@@ -27,6 +26,9 @@ function canAct(){ return state?.phase==='playing' && turn() && !state.game.pend
 function discount(p,c){ return p?.discounts?.[c]||0; }
 function payable(card,p){ let missing=0; for(const c of COLORS){ missing+=Math.max(0,(card.cost[c]||0)-discount(p,c)-(p.tokens[c]||0)); } return missing<=(p.tokens.gold||0); }
 function affordableAfterDiscount(card,p,c){ return Math.max(0,(card.cost[c]||0)-discount(p,c)); }
+function remainingSec(){ if(!state?.game?.turnEndsAt || state.phase!=='playing') return 0; return Math.max(0, Math.ceil((state.game.turnEndsAt-Date.now())/1000)); }
+function mmss(sec){ const m=Math.floor(sec/60); const s=sec%60; return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
+function activePlayer(){ return state?.players?.[state?.game?.turn||0]; }
 
 function connect(){
   const proto=location.protocol==='https:'?'wss':'ws';
@@ -69,6 +71,10 @@ function costs(card,field='cost',large=false){
   return `<div class="costs ${large?'large':''}">${arr.map(c=>`<span class="cost ${large?'large':''}">${dot(c,large?16:13)}<b>${card[field][c]}</b></span>`).join('')||'<span class="micro">비용 없음</span>'}</div>`;
 }
 
+function overlayCosts(card){
+  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<div class="need-item ${payable(card,my()) || (my().tokens[c]||0)+(discount(my(),c)||0)>0 ? '' : ''}"><b>${card.cost[c]}</b>${dot(c,15)}</div>`).join('');
+}
+
 function header(){
   return `<header class="top">
     <div class="brandwrap">
@@ -109,7 +115,7 @@ function lobby(){
   return `<div class="panel lobby">
     <div class="eyebrow">PRIVATE LOBBY</div>
     <h1>친구를 초대해 주세요</h1>
-    <p>2~4명이 모이면 게임을 시작할 수 있어요.</p>
+    <p>2~4명이 모이면 게임을 시작할 수 있어요. 시작 시 선 정하기 카드 추첨 후 순서가 자동 결정돼요.</p>
     <div class="roomcode">${state.code}</div>
     <button class="btn wide" data-click="copy">초대 링크 복사</button>
     <div class="lobbygrid">
@@ -118,6 +124,12 @@ function lobby(){
     </div>
     ${own?`<button class="btn primary wide" data-click="start" ${state.players.length<2?'disabled':''}>${state.players.length<2?'다른 플레이어를 기다리는 중…':'게임 시작하기'}</button>`:'<div class="waiting">방장이 게임을 시작하기를 기다리는 중…</div>'}
   </div>`;
+}
+
+function timerBadge(active){
+  if(!active || state?.phase!=='playing') return '';
+  const sec=remainingSec();
+  return `<div class="turn-clock ${sec<=10?'danger':''}">⏱ ${mmss(sec)}</div>`;
 }
 
 function playerSummary(p,index,self=false){
@@ -130,6 +142,7 @@ function playerSummary(p,index,self=false){
     <div class="player-substats">
       <div class="statbox"><span>보유 보석</span><b>${sumTokens(p)} / 10</b></div>
       <div class="statbox"><span>획득 카드</span><b>${p.bought.length}</b></div>
+      ${timerBadge(active)}
     </div>
     <div class="resource-block"><div class="resource-title">보석</div><div class="resources bigrow">${ALL.map(c=>chip(c,p.tokens[c]||0,'big')).join('')}</div></div>
     <div class="resource-block"><div class="resource-title">보유 카드</div><div class="resources bigrow">${COLORS.map(c=>chip(c,p.discounts[c]||0,'big')).join('')}</div></div>
@@ -137,28 +150,22 @@ function playerSummary(p,index,self=false){
 }
 
 function tierLabel(tier){ return ['','Ⅰ 초급 상인','Ⅱ 숙련 상인','Ⅲ 왕실 상인'][tier]; }
+function tierTitle(tier){ return ['','수습 상인','숙련 상인','왕실 상인'][tier]; }
 
 function cardHtml(card,source,index,tier,compact=false){
   if(!card) return '';
   const afford=payable(card,my());
-  const status = afford ? '<span class="buyok">구매 가능</span>' : '<span class="buyneed">보석 필요</span>';
-  const title=tier===1?'수습 상인':tier===2?'숙련 상인':'왕실 상인';
-  return `<button class="card color-${card.color} ${afford?'afford':''} ${compact?'compact':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
-    <div class="card-header">
-      <div class="point-badge">${card.points||0}</div>
-      <div class="bonus-badge">${dot(card.color,18)}<span>${NAME[card.color]} 카드</span></div>
-    </div>
-    <div class="card-art">
-      <div class="gem-art-frame"></div>
-      <div class="gem-mark">${ICON[card.color]}</div>
-      <div class="card-title">${title}</div>
+  return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compact?'compact':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
+    <div class="card-scene"></div>
+    <div class="card-shade"></div>
+    <div class="card-score-overlay">${card.points||0}</div>
+    <div class="card-bonus-overlay">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div>
+    <div class="card-nameblock">
+      <div class="card-title">${tierTitle(tier)}</div>
       <div class="card-sub">${NAME[card.color]} 계열 카드</div>
     </div>
-    <div class="card-bottom">
-      <div class="cost-label">구매 비용</div>
-      ${costs(card,'cost',compact?false:true)}
-      ${!compact?`<div class="card-status">${status}</div>`:''}
-    </div>
+    <div class="need-stack">${overlayCosts(card)}</div>
+    <div class="card-afford-inline ${afford?'ok':'need'}">${afford?'구매 가능':'보석 필요'}</div>
   </button>`;
 }
 
@@ -185,6 +192,12 @@ function rankingBoard(){
   return `<section class="section"><div class="section-head">점수 현황</div><div class="section-inner scorelist">${state.players.map((p,idx)=>`<div class="scorerow ${state.me===p.id?'me':''} ${state.phase==='playing'&&state.game.turn===idx?'turning':''}"><span>${idx+1}. ${escape(p.name)} ${state.me===p.id?'<span class="tag">나</span>':''}</span><b>${p.points}점</b></div>`).join('')}</div></section>`;
 }
 
+function initiativeStrip(){
+  const draws=state.game.orderDraws||[];
+  if(!draws.length) return '';
+  return `<section class="section"><div class="section-head">순서 추첨</div><div class="section-inner initiative-strip">${draws.map((d,i)=>`<div class="draw-chip ${i===0?'first':''}"><span>${i+1}순서</span><b>${escape(d.name)}</b><small>카드 ${d.value}</small></div>`).join('')}</div></section>`;
+}
+
 function marketBoard(){
   const g=state.game, p=my();
   return [3,2,1].map(tier=>`<div class="market-tier">
@@ -201,10 +214,12 @@ function marketBoard(){
 
 function selfZone(){
   const p=my();
-  return `<section class="section self-zone">
-    <div class="section-head">내 플레이 영역 <span class="tag">TABLE POSITION</span></div>
+  const idx=state.players.findIndex(x=>x.id===p.id);
+  const active=state.phase==='playing' && state.game.turn===idx;
+  return `<section class="section self-zone ${active?'active-turn-zone':''}">
+    <div class="section-head">내 플레이 영역 <span class="tag">TABLE POSITION</span>${active?`<span class="turn-emphasis">● 지금 내 차례</span>`:''}</div>
     <div class="section-inner">
-      ${playerSummary(p,state.players.findIndex(x=>x.id===p.id),true)}
+      ${playerSummary(p,idx,true)}
       <div class="self-columns">
         <div>
           <div class="boardlabel">예약 카드 (${p.reserved.length}/3)</div>
@@ -213,10 +228,10 @@ function selfZone(){
         <div>
           <div class="boardlabel">플레이 도움말</div>
           <div class="guidebox">
-            <div>• 카드 비용은 아래 보석 숫자를 확인</div>
-            <div>• 보유 카드의 보석 문양만큼 구매 비용 자동 차감</div>
-            <div>• 15점 달성 후 라운드 종료 시 승부 결정</div>
-            <div>• 귀족은 조건 달성 시 자동 방문</div>
+            <div>• 카드 왼쪽의 보석 개수가 구매 비용입니다.</div>
+            <div>• 보유 카드는 다음 카드 구매 비용을 줄여줍니다.</div>
+            <div>• 선 플레이어는 시작 시 카드 추첨으로 정해집니다.</div>
+            <div>• 차례 제한 시간은 1분입니다.</div>
           </div>
         </div>
       </div>
@@ -230,9 +245,9 @@ function logsBox(){
 
 function board(){
   const g=state.game;
-  const me=my();
   const pending=g.pendingDiscard?'보석이 10개를 넘었어요. 반납 후 턴을 마치세요.':g.pendingNobles?'방문할 귀족을 선택하세요.':turn()?'✨ 내 차례입니다.':'⏳ 상대 차례입니다.';
   const opponents=state.players.filter(p=>p.id!==state.me);
+  const current=activePlayer();
   return `<div class="table-page">
     <section class="opponent-zone section">
       <div class="section-head">상대 플레이어 <span class="micro">위쪽에 상대, 아래쪽에 나</span></div>
@@ -241,12 +256,13 @@ function board(){
 
     <div class="statusbar ${turn()?'myturn':''}">
       <div><b>${pending}</b></div>
-      <div class="statusright">라운드 ${g.round+1}${g.finalRound!==null?' · 마지막 라운드':''}</div>
+      <div class="statusright">현재 차례: ${escape(current?.name||'')} · 남은 시간 <span class="status-timer ${remainingSec()<=10?'danger':''}">${mmss(remainingSec())}</span> · 라운드 ${g.round+1}${g.finalRound!==null?' · 마지막 라운드':''}</div>
     </div>
 
     <div class="center-grid">
       <aside class="rail left">${tokenSupply()}${logsBox()}</aside>
       <main class="mainboard">
+        ${initiativeStrip()}
         ${rankingBoard()}
         <section class="section">
           <div class="section-head">귀족 카드 <span class="micro">조건 만족 시 +3점</span></div>
@@ -271,7 +287,7 @@ function modalHtml(){
     const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index];
     if(!c) return '';
     const afford=payable(c,my());
-    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보유 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 문양 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
+    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보석 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
   }
   if(modal.kind==='discard'){
     const p=my(); const excess=sumTokens(p)-10; const removed=ALL.reduce((a,c)=>a+(discard[c]||0),0);
@@ -340,6 +356,7 @@ app.addEventListener('click',async e=>{
   }
 });
 
+setInterval(()=>{ if(state?.phase==='playing') render(); },1000);
 render();
 syncMusic();
 connect();
