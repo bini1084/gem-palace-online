@@ -1,13 +1,14 @@
 const COLORS=['white','blue','green','red','black'];
 const ALL=[...COLORS,'gold'];
 const NAME={white:'진주',blue:'사파이어',green:'에메랄드',red:'루비',black:'오닉스',gold:'황금'};
-const HEX={white:'#d9d6ce',blue:'#3694ff',green:'#31c28b',red:'#ff6676',black:'#424756',gold:'#f0c35d'};
 const app=document.querySelector('#app');
 const music=new Audio('/palace-theme.ogg');
 music.loop=true;
 music.volume=0.24;
 let musicOn=localStorage.getItem('gp-music')==='1';
 let ws, state=null, modal=null, selected=[], discard={}, name=localStorage.getItem('gp-name')||'', session=null, connected=false;
+let prevState=null, pendingBuy=null, boardFx={newCards:new Set(), pulsePlayers:new Set()}, lastCountdownSec=null;
+let audioCtx=null;
 
 try{session=JSON.parse(sessionStorage.getItem('gp-session')||'null');}catch{}
 const roomFromUrl=new URLSearchParams(location.search).get('room')||'';
@@ -16,46 +17,80 @@ function escape(s){return String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':
 function send(data){ if(ws?.readyState===1) ws.send(JSON.stringify(data)); }
 function notify(msg){ const t=document.querySelector('#toast'); if(!t) return; t.textContent=msg; t.classList.add('show'); clearTimeout(window._toast); window._toast=setTimeout(()=>t.classList.remove('show'),2200); }
 function syncMusic(){ if(musicOn){ music.play().catch(()=>{}); } else { music.pause(); } }
-function toggleMusic(){ musicOn=!musicOn; localStorage.setItem('gp-music', musicOn?'1':'0'); if(musicOn){ music.play().catch(()=>{ musicOn=false; localStorage.setItem('gp-music','0'); render(); notify('브라우저가 자동 재생을 막았어요. 다시 눌러주세요.'); }); } else music.pause(); render(); }
+function ensureAudio(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==='suspended') audioCtx.resume(); }
+function tone(freq=440,dur=.12,type='sine',gain=.04,start=0){ if(!audioCtx) return; const t=audioCtx.currentTime+start; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type=type; o.frequency.setValueAtTime(freq,t); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(gain,t+.01); g.gain.exponentialRampToValueAtTime(0.0001,t+dur); o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+dur+.03); }
+function playSfx(name){ try{ensureAudio();}catch{return;} const map={
+  purchase:()=>{tone(392,.08,'triangle',.05);tone(523,.12,'triangle',.06,.06);tone(659,.16,'triangle',.05,.14);},
+  refill:()=>{tone(720,.05,'square',.025);tone(980,.08,'square',.02,.05);},
+  noble:()=>{tone(523,.12,'triangle',.05);tone(659,.14,'triangle',.05,.09);tone(784,.18,'triangle',.055,.18);},
+  turn:()=>{tone(330,.06,'sine',.03);tone(494,.08,'sine',.04,.06);},
+  tick:()=>{tone(820,.04,'square',.018);},
+  finaltick:()=>{tone(980,.06,'square',.03);},
+  buywhoosh:()=>{tone(260,.08,'sawtooth',.025);tone(190,.1,'sawtooth',.02,.05);}
+}; (map[name]||(()=>{}))(); }
+function toggleMusic(){ ensureAudio(); musicOn=!musicOn; localStorage.setItem('gp-music', musicOn?'1':'0'); if(musicOn){ music.play().catch(()=>{ musicOn=false; localStorage.setItem('gp-music','0'); render(); notify('브라우저가 자동 재생을 막았어요. 다시 눌러주세요.'); }); } else music.pause(); render(); }
 function dot(c,size=16){ return `<span class="dot ${c}" style="width:${size}px;height:${size}px" title="${NAME[c]}"></span>`; }
-function chip(c,n,cls=''){ return `<span class="res ${cls}">${dot(c, cls==='big' ? 20 : 16)}<b>${n}</b><small>${NAME[c]}</small></span>`; }
 function sumTokens(p){ return ALL.reduce((a,c)=>a+(p?.tokens?.[c]||0),0); }
 function my(){ return state?.players.find(p=>p.id===state.me); }
 function turn(){ return !!(state?.game && state.players[state.game.turn]?.id===state.me); }
 function canAct(){ return state?.phase==='playing' && turn() && !state.game.pendingDiscard && !state.game.pendingNobles; }
 function discount(p,c){ return p?.discounts?.[c]||0; }
 function payable(card,p){ let missing=0; for(const c of COLORS){ missing+=Math.max(0,(card.cost[c]||0)-discount(p,c)-(p.tokens[c]||0)); } return missing<=(p.tokens.gold||0); }
-function affordableAfterDiscount(card,p,c){ return Math.max(0,(card.cost[c]||0)-discount(p,c)); }
 function remainingSec(){ if(!state?.game?.turnEndsAt || state.phase!=='playing') return 0; return Math.max(0, Math.ceil((state.game.turnEndsAt-Date.now())/1000)); }
 function mmss(sec){ const m=Math.floor(sec/60); const s=sec%60; return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function activePlayer(){ return state?.players?.[state?.game?.turn||0]; }
+function flatMarketIds(s){ if(!s?.game?.market) return []; return [1,2,3].flatMap(t=>s.game.market[t].map(c=>c?.id).filter(Boolean)); }
+function addFxCard(id){ if(!id) return; boardFx.newCards.add(id); setTimeout(()=>{ boardFx.newCards.delete(id); render(); },850); }
+function pulsePlayer(id){ if(!id) return; boardFx.pulsePlayers.add(id); setTimeout(()=>{ boardFx.pulsePlayers.delete(id); render(); },900); }
+
+function handleStateTransition(prev,next){
+  if(!prev || !next) return;
+  if(prev.phase==='drawing' && next.phase==='playing') playSfx('turn');
+  if(prev.phase==='playing' && next.phase==='playing'){
+    const prevIds=new Set(flatMarketIds(prev));
+    const nextIds=flatMarketIds(next);
+    let spawned=false;
+    nextIds.forEach(id=>{ if(id && !prevIds.has(id)){ addFxCard(id); spawned=true; } });
+    if(spawned) playSfx('refill');
+
+    next.players.forEach(np=>{
+      const pp=prev.players.find(x=>x.id===np.id);
+      if(!pp) return;
+      if((np.bought?.length||0)>(pp.bought?.length||0)){ playSfx('purchase'); pulsePlayer(np.id); }
+    });
+
+    if((next.game?.nobles?.length ?? 0) < (prev.game?.nobles?.length ?? 0)) playSfx('noble');
+    if(prev.game?.turn !== next.game?.turn){
+      if(next.players[next.game.turn]?.id===next.me) playSfx('turn');
+      lastCountdownSec=null;
+    }
+  }
+}
 
 function connect(){
   const proto=location.protocol==='https:'?'wss':'ws';
   ws=new WebSocket(`${proto}://${location.host}`);
-  ws.onopen=()=>{
-    connected=true;
-    if(session) send({type:'reconnect',...session,name});
-    else render();
-  };
+  ws.onopen=()=>{ connected=true; if(session) send({type:'reconnect',...session,name}); else render(); };
   ws.onmessage=e=>{
-    let m;
-    try{m=JSON.parse(e.data);}catch{return;}
+    let m; try{m=JSON.parse(e.data);}catch{return;}
     if(m.type==='session'){
       session=JSON.parse(m.message);
       sessionStorage.setItem('gp-session',JSON.stringify(session));
       history.replaceState({},'',`?room=${session.code}`);
     } else if(m.type==='state'){
+      const old=state;
       state=m.state;
+      handleStateTransition(old,state);
+      prevState=old;
       if(state?.phase==='playing'&&state?.game?.pendingDiscard&&turn()) modal={kind:'discard'};
       else if(state?.phase==='playing'&&state?.game?.pendingNobles?.length&&turn()) modal={kind:'noble'};
       else if(modal?.kind==='discard'||modal?.kind==='noble') modal=null;
+      pendingBuy=null;
       render();
     } else if(m.type==='error'){
+      pendingBuy=null;
       notify(m.message);
-      if(m.message.includes('만료')||m.message.includes('찾을 수 없')){
-        session=null; state=null; sessionStorage.removeItem('gp-session'); history.replaceState({},'',location.pathname); render();
-      }
+      if(m.message.includes('만료')||m.message.includes('찾을 수 없')){ session=null; state=null; sessionStorage.removeItem('gp-session'); history.replaceState({},'',location.pathname); render(); }
     } else if(m.type==='left'){
       session=null; state=null; sessionStorage.removeItem('gp-session'); history.replaceState({},'',location.pathname); render();
     }
@@ -65,15 +100,6 @@ function connect(){
 }
 
 function action(a){ selected=[]; send({type:'action',action:a}); }
-
-function costs(card,field='cost',large=false){
-  const arr=COLORS.filter(c=>card[field]?.[c]>0);
-  return `<div class="costs ${large?'large':''}">${arr.map(c=>`<span class="cost ${large?'large':''}">${dot(c,large?16:13)}<b>${card[field][c]}</b></span>`).join('')||'<span class="micro">비용 없음</span>'}</div>`;
-}
-
-function overlayCosts(card){
-  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<div class="need-item ${payable(card,my()) || (my().tokens[c]||0)+(discount(my(),c)||0)>0 ? '' : ''}"><b>${card.cost[c]}</b>${dot(c,15)}</div>`).join('');
-}
 
 function header(){
   return `<header class="top">
@@ -115,7 +141,7 @@ function lobby(){
   return `<div class="panel lobby">
     <div class="eyebrow">PRIVATE LOBBY</div>
     <h1>친구를 초대해 주세요</h1>
-    <p>2~4명이 모이면 게임을 시작할 수 있어요. 시작 시 선 정하기 카드 추첨 후 순서가 자동 결정돼요.</p>
+    <p>2~4명이 모이면 게임을 시작할 수 있어요. 시작 후에는 각자 직접 카드를 골라 순서를 정해요.</p>
     <div class="roomcode">${state.code}</div>
     <button class="btn wide" data-click="copy">초대 링크 복사</button>
     <div class="lobbygrid">
@@ -137,77 +163,77 @@ function drawRoom(){
     <div class="draw-board">${d.cards.map(c=>{
       const owner=d.choices.find(x=>x.slot===c.slot);
       const player=owner?state.players.find(x=>x.id===owner.pid):null;
-      return `<button class="draw-card ${owner?'revealed':''} ${owner?.pid===state.me?'mine':''}" data-click="draw" data-slot="${c.slot}" ${myChoice||owner?'disabled':''}>
-        ${owner?`<span class="draw-value">${owner.value}</span><span class="draw-owner">${escape(player?.name||'플레이어')}</span>`:'<span class="draw-symbol">✦</span><span class="draw-back">카드 뽑기</span>'}
-      </button>`;
+      return `<button class="draw-card ${owner?'revealed':''} ${owner?.pid===state.me?'mine':''}" data-click="draw" data-slot="${c.slot}" ${myChoice||owner?'disabled':''}>${owner?`<span class="draw-value">${owner.value}</span><span class="draw-owner">${escape(player?.name||'플레이어')}</span>`:'<span class="draw-symbol">✦</span><span class="draw-back">카드 뽑기</span>'}</button>`;
     }).join('')}</div>
     <div class="draw-waiting">${myChoice?`내 카드 <b>${myChoice.value}</b> 확인 완료 · 다른 플레이어 ${remaining}명 대기 중`:'원하는 카드를 한 장 클릭하세요.'}</div>
-    <div class="draw-results">${state.players.map(p=>{
-      const card=d.choices.find(c=>c.pid===p.id);
-      return `<div><span>${escape(p.name)}</span><b>${card?`카드 ${card.value}`:'선택 대기'}</b></div>`;
-    }).join('')}</div>
+    <div class="draw-results">${state.players.map(p=>{ const card=d.choices.find(c=>c.pid===p.id); return `<div><span>${escape(p.name)}</span><b>${card?`카드 ${card.value}`:'선택 대기'}</b></div>`; }).join('')}</div>
   </div>`;
 }
 
 function fitBoard(){
+  const wrap=document.querySelector('.fit-viewport');
   const el=document.querySelector('#board-stage');
-  if(!el)return;
+  if(!wrap||!el)return;
   const w=1440,h=900;
   const scale=Math.min(window.innerWidth/w,window.innerHeight/h);
   el.style.transform=`scale(${scale})`;
-  el.style.left=`${Math.max(0,(window.innerWidth-w*scale)/2)}px`;
-  el.style.top=`${Math.max(0,(window.innerHeight-h*scale)/2)}px`;
+  el.style.width=`${w}px`;
+  el.style.height=`${h}px`;
+  wrap.style.height='100vh';
+  wrap.style.display='flex';
+  wrap.style.alignItems='center';
+  wrap.style.justifyContent='center';
 }
 
-function timerBadge(active){
-  if(!active || state?.phase!=='playing') return '';
-  const sec=remainingSec();
-  return `<div class="turn-clock ${sec<=10?'danger':''}">⏱ ${mmss(sec)}</div>`;
+function timerBadge(active){ if(!active || state?.phase!=='playing') return ''; const sec=remainingSec(); return `<div class="turn-clock ${sec<=10?'danger':''}">⏱ ${mmss(sec)}</div>`; }
+
+function resourceMatrix(p){
+  return `<div class="resource-matrix">
+    <div class="rm-label">보석</div>
+    ${ALL.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.tokens[c]||0}</b></div>`).join('')}
+    <div class="rm-label">보유 카드</div>
+    ${COLORS.map(c=>`<div class="rm-cell">${dot(c,18)}<b>${p.discounts[c]||0}</b></div>`).join('')}
+    <div class="rm-cell gold-empty"></div>
+  </div>`;
 }
 
 function playerSummary(p,index,self=false){
   const active=state.phase==='playing' && state.game.turn===index;
-  return `<div class="playerpanel ${self?'self':''} ${active?'active':''}">
+  const pulsed=boardFx.pulsePlayers.has(p.id);
+  return `<div class="playerpanel ${self?'self':''} ${active?'active':''} ${pulsed?'gainfx':''}">
     <div class="player-topline">
       <div class="player-ident"><span class="avatar">${self?'나':index+1}</span><div><div class="player-name">${escape(p.name)} ${self?'<span class="tag">ME</span>':''}</div><div class="player-meta">구매 ${p.bought.length}장 · 예약 ${p.reserved.length}장${!p.connected?' · 연결 끊김':''}</div></div></div>
       <div class="scorebadge"><span>SCORE</span><b>${p.points}</b></div>
     </div>
-    <div class="player-substats">
-      <div class="statbox"><span>보유 보석</span><b>${sumTokens(p)} / 10</b></div>
-      <div class="statbox"><span>획득 카드</span><b>${p.bought.length}</b></div>
-      ${timerBadge(active)}
-    </div>
-    <div class="resource-block"><div class="resource-title">보석</div><div class="resources bigrow">${ALL.map(c=>chip(c,p.tokens[c]||0,'big')).join('')}</div></div>
-    <div class="resource-block"><div class="resource-title">보유 카드</div><div class="resources bigrow">${COLORS.map(c=>chip(c,p.discounts[c]||0,'big')).join('')}</div></div>
+    <div class="player-substats"><div class="statbox"><span>보유 보석</span><b>${sumTokens(p)} / 10</b></div><div class="statbox"><span>획득 카드</span><b>${p.bought.length}</b></div>${timerBadge(active)}</div>
+    ${resourceMatrix(p)}
   </div>`;
 }
 
 function tierLabel(tier){ return ['','Ⅰ 초급 상인','Ⅱ 숙련 상인','Ⅲ 왕실 상인'][tier]; }
 function tierTitle(tier){ return ['','수습 상인','숙련 상인','왕실 상인'][tier]; }
 
+function overlayCosts(card){
+  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<div class="need-item"><b>${card.cost[c]}</b>${dot(c,14)}</div>`).join('');
+}
+
 function cardHtml(card,source,index,tier,compact=false){
   if(!card) return '';
   const afford=payable(card,my());
-  return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compact?'compact':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
+  const isNew=boardFx.newCards.has(card.id);
+  const buying=pendingBuy && pendingBuy.source===source && pendingBuy.index===index && pendingBuy.tier===tier;
+  return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compact?'compact':''} ${isNew?'spawnfx':''} ${buying?'buying':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
     <div class="card-scene"></div>
     <div class="card-shade"></div>
-    <div class="card-score-overlay">${card.points||0}</div>
-    <div class="card-bonus-overlay">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div>
-    <div class="card-nameblock">
-      <div class="card-title">${tierTitle(tier)}</div>
-      <div class="card-sub">${NAME[card.color]} 계열 카드</div>
-    </div>
+    <div class="card-toprow"><div class="card-score-overlay">${card.points||0}</div><div class="card-bonus-overlay">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div></div>
+    <div class="card-nameblock"><div class="card-title">${tierTitle(tier)}</div><div class="card-sub">${NAME[card.color]} 계열 카드</div></div>
     <div class="need-stack">${overlayCosts(card)}</div>
     <div class="card-afford-inline ${afford?'ok':'need'}">${afford?'구매 가능':'보석 필요'}</div>
   </button>`;
 }
 
-function nobleHtml(n){
-  return `<div class="noble">
-    <div class="noble-scene"><span class="noble-avatar"></span><span class="crown">♛</span><div><div class="noble-title">귀족 방문</div><div class="micro light">조건 달성 시 +3점</div></div><b class="noble-points">3</b></div>
-    ${costs(n,'req',true)}
-  </div>`;
-}
+function costs(card,field='cost',large=false){ const arr=COLORS.filter(c=>card[field]?.[c]>0); return `<div class="costs ${large?'large':''}">${arr.map(c=>`<span class="cost ${large?'large':''}">${dot(c,large?16:13)}<b>${card[field][c]}</b></span>`).join('')||'<span class="micro">비용 없음</span>'}</div>`; }
+function nobleHtml(n){ return `<div class="noble"><div class="noble-scene"><span class="noble-avatar"></span><span class="crown">♛</span><div><div class="noble-title">귀족 방문</div><div class="micro light">조건 만족 시 +3점</div></div><b class="noble-points">3</b></div>${costs(n,'req',true)}</div>`; }
 
 function tokenSupply(){
   const g=state.game;
@@ -221,92 +247,24 @@ function tokenSupply(){
   </section>`;
 }
 
-function rankingBoard(){
-  return `<section class="section"><div class="section-head">점수 현황</div><div class="section-inner scorelist">${state.players.map((p,idx)=>`<div class="scorerow ${state.me===p.id?'me':''} ${state.phase==='playing'&&state.game.turn===idx?'turning':''}"><span>${idx+1}. ${escape(p.name)} ${state.me===p.id?'<span class="tag">나</span>':''}</span><b>${p.points}점</b></div>`).join('')}</div></section>`;
-}
-
-function initiativeStrip(){
-  const draws=state.game.orderDraws||[];
-  if(!draws.length) return '';
-  return `<section class="section"><div class="section-head">순서 추첨</div><div class="section-inner initiative-strip">${draws.map((d,i)=>`<div class="draw-chip ${i===0?'first':''}"><span>${i+1}순서</span><b>${escape(d.name)}</b><small>카드 ${d.value}</small></div>`).join('')}</div></section>`;
-}
+function rankingBoard(){ return `<section class="section"><div class="section-head">점수 현황</div><div class="section-inner scorelist">${state.players.map((p,idx)=>`<div class="scorerow ${state.me===p.id?'me':''} ${state.phase==='playing'&&state.game.turn===idx?'turning':''}"><span>${idx+1}. ${escape(p.name)} ${state.me===p.id?'<span class="tag">나</span>':''}</span><b>${p.points}점</b></div>`).join('')}</div></section>`; }
+function initiativeStrip(){ const draws=state.game.orderDraws||[]; if(!draws.length) return ''; return `<section class="section"><div class="section-head">순서 추첨</div><div class="section-inner initiative-strip">${draws.map((d,i)=>`<div class="draw-chip ${i===0?'first':''}"><span>${i+1}순서</span><b>${escape(d.name)}</b><small>카드 ${d.value}</small></div>`).join('')}</div></section>`; }
 
 function marketBoard(){
   const g=state.game, p=my();
-  return [3,2,1].map(tier=>`<div class="market-tier">
-      <div class="boardlabel">${tierLabel(tier)}</div>
-      <div class="market-row">
-        <button class="deck t${tier}" data-click="blind" data-tier="${tier}" ${!canAct()||!g.decks[tier]||p.reserved.length>=3?'disabled':''}>
-          <div class="diamond">✦</div><b>${tier}단계 덱</b><small>${g.decks[tier]}장 남음</small><small>비공개 예약</small>
-        </button>
-        ${g.market[tier].map((card,i)=>cardHtml(card,'market',i,tier)).join('')}
-        ${Array.from({length:4-g.market[tier].length},()=>'<div class="deck emptydeck"></div>').join('')}
-      </div>
-    </div>`).join('');
+  return [3,2,1].map(tier=>`<div class="market-tier"><div class="boardlabel">${tierLabel(tier)}</div><div class="market-row"><button class="deck t${tier}" data-click="blind" data-tier="${tier}" ${!canAct()||!g.decks[tier]||p.reserved.length>=3?'disabled':''}><div class="diamond">✦</div><b>${tier}단계 덱</b><small>${g.decks[tier]}장 남음</small><small>비공개 예약</small></button>${g.market[tier].map((card,i)=>cardHtml(card,'market',i,tier)).join('')}${Array.from({length:4-g.market[tier].length},()=>'<div class="deck emptydeck"></div>').join('')}</div></div>`).join('');
 }
 
 function selfZone(){
-  const p=my();
-  const idx=state.players.findIndex(x=>x.id===p.id);
-  const active=state.phase==='playing' && state.game.turn===idx;
-  return `<section class="section self-zone ${active?'active-turn-zone':''}">
-    <div class="section-head">내 플레이 영역 <span class="tag">TABLE POSITION</span>${active?`<span class="turn-emphasis">● 지금 내 차례</span>`:''}</div>
-    <div class="section-inner">
-      ${playerSummary(p,idx,true)}
-      <div class="self-columns">
-        <div>
-          <div class="boardlabel">예약 카드 (${p.reserved.length}/3)</div>
-          <div class="reserved-list">${p.reserved.map((c,i)=>cardHtml(c,'reserved',i,c.tier,true)).join('')}${Array.from({length:3-p.reserved.length},()=>'<div class="empty">예약 슬롯</div>').join('')}</div>
-        </div>
-        <div>
-          <div class="boardlabel">플레이 도움말</div>
-          <div class="guidebox">
-            <div>• 카드 왼쪽의 보석 개수가 구매 비용입니다.</div>
-            <div>• 보유 카드는 다음 카드 구매 비용을 줄여줍니다.</div>
-            <div>• 선 플레이어는 시작 시 카드 추첨으로 정해집니다.</div>
-            <div>• 차례 제한 시간은 1분입니다.</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>`;
+  const p=my(); const idx=state.players.findIndex(x=>x.id===p.id); const active=state.phase==='playing' && state.game.turn===idx;
+  return `<section class="section self-zone ${active?'active-turn-zone':''}"><div class="section-head">내 플레이 영역 <span class="tag">TABLE POSITION</span>${active?`<span class="turn-emphasis">● 지금 내 차례</span>`:''}</div><div class="section-inner">${playerSummary(p,idx,true)}<div class="self-columns"><div><div class="boardlabel">예약 카드 (${p.reserved.length}/3)</div><div class="reserved-list">${p.reserved.map((c,i)=>cardHtml(c,'reserved',i,c.tier,true)).join('')}${Array.from({length:3-p.reserved.length},()=>'<div class="empty">예약 슬롯</div>').join('')}</div></div><div><div class="boardlabel">플레이 도움말</div><div class="guidebox"><div>• 카드 왼쪽 아래의 보석 개수가 구매 비용입니다.</div><div>• 보유 카드는 같은 색 비용을 줄여줍니다.</div><div>• 10초 남으면 경고 효과음이 재생됩니다.</div><div>• 카드 구매와 귀족 방문 시 효과음이 재생됩니다.</div></div></div></div></div></section>`;
 }
 
-function logsBox(){
-  return `<section class="section"><div class="section-head">게임 기록</div><div class="section-inner">${state.game.log.slice(0,8).map(x=>`<div class="logentry">${escape(x)}</div>`).join('')}</div></section>`;
-}
+function logsBox(){ return `<section class="section"><div class="section-head">게임 기록</div><div class="section-inner">${state.game.log.slice(0,8).map(x=>`<div class="logentry">${escape(x)}</div>`).join('')}</div></section>`; }
 
 function board(){
-  const g=state.game;
-  const pending=g.pendingDiscard?'보석이 10개를 넘었어요. 반납 후 턴을 마치세요.':g.pendingNobles?'방문할 귀족을 선택하세요.':turn()?'✨ 내 차례입니다.':'⏳ 상대 차례입니다.';
-  const opponents=state.players.filter(p=>p.id!==state.me);
-  const current=activePlayer();
-  return `<div class="table-page">
-    <section class="opponent-zone section">
-      <div class="section-head">상대 플레이어 <span class="micro">위쪽에 상대, 아래쪽에 나</span></div>
-      <div class="section-inner opponent-grid opponents-${opponents.length}">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div>
-    </section>
-
-    <div class="statusbar ${turn()?'myturn':''}">
-      <div><b>${pending}</b></div>
-      <div class="statusright">현재 차례: ${escape(current?.name||'')} · 남은 시간 <span class="status-timer ${remainingSec()<=10?'danger':''}">${mmss(remainingSec())}</span> · 라운드 ${g.round+1}${g.finalRound!==null?' · 마지막 라운드':''}</div>
-    </div>
-
-    <div class="center-grid">
-      <aside class="rail left">${tokenSupply()}${logsBox()}</aside>
-      <main class="mainboard">
-        ${initiativeStrip()}
-        ${rankingBoard()}
-        <section class="section">
-          <div class="section-head">귀족 카드 <span class="micro">조건 만족 시 +3점</span></div>
-          <div class="section-inner noble-grid">${g.nobles.map(nobleHtml).join('')||'<div class="empty">모든 귀족이 방문했습니다.</div>'}</div>
-        </section>
-        ${marketBoard()}
-      </main>
-    </div>
-
-    ${selfZone()}
-  </div>`;
+  const g=state.game; const pending=g.pendingDiscard?'보석이 10개를 넘었어요. 반납 후 턴을 마치세요.':g.pendingNobles?'방문할 귀족을 선택하세요.':turn()?'✨ 내 차례입니다.':'⏳ 상대 차례입니다.'; const opponents=state.players.filter(p=>p.id!==state.me); const current=activePlayer();
+  return `<div class="table-page"><section class="opponent-zone section"><div class="section-head">상대 플레이어 <span class="micro">위쪽에 상대, 아래쪽에 나</span></div><div class="section-inner opponent-grid opponents-${opponents.length}">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div></section><div class="statusbar ${turn()?'myturn':''}"><div><b>${pending}</b></div><div class="statusright">현재 차례: ${escape(current?.name||'')} · 남은 시간 <span class="status-timer ${remainingSec()<=10?'danger':''}">${mmss(remainingSec())}</span> · 라운드 ${g.round+1}${g.finalRound!==null?' · 마지막 라운드':''}</div></div><div class="center-grid"><aside class="rail left">${tokenSupply()}${logsBox()}</aside><main class="mainboard">${initiativeStrip()}${rankingBoard()}<section class="section"><div class="section-head">귀족 카드 <span class="micro">조건 만족 시 +3점</span></div><div class="section-inner noble-grid">${g.nobles.map(nobleHtml).join('')||'<div class="empty">모든 귀족이 방문했습니다.</div>'}</div></section>${marketBoard()}</main></div>${selfZone()}</div>`;
 }
 
 function modalHtml(){
@@ -316,11 +274,9 @@ function modalHtml(){
   }
   if(!modal) return '';
   if(modal.kind==='card'){
-    const {source,index,tier}=modal;
-    const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index];
-    if(!c) return '';
+    const {source,index,tier}=modal; const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index]; if(!c) return '';
     const afford=payable(c,my());
-    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보석 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
+    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보석 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
   }
   if(modal.kind==='discard'){
     const p=my(); const excess=sumTokens(p)-10; const removed=ALL.reduce((a,c)=>a+(discard[c]||0),0);
@@ -341,53 +297,37 @@ function render(){
 }
 
 function refreshTimers(){
-  if(state?.phase!=='playing')return;
-  const sec=remainingSec();
-  const text=mmss(sec);
-  document.querySelectorAll('.turn-clock,.status-timer').forEach(el=>{
-    el.textContent=el.classList.contains('turn-clock')?`⏱ ${text}`:text;
-    el.classList.toggle('danger',sec<=10);
-  });
+  if(state?.phase!=='playing') return;
+  const sec=remainingSec(); const text=mmss(sec);
+  document.querySelectorAll('.turn-clock,.status-timer').forEach(el=>{ el.textContent=el.classList.contains('turn-clock')?`⏱ ${text}`:text; el.classList.toggle('danger',sec<=10); });
+  if(turn() && sec<=10 && sec!==lastCountdownSec){ playSfx(sec===10||sec<=3?'finaltick':'tick'); lastCountdownSec=sec; }
 }
 
 app.addEventListener('input',e=>{ if(e.target.id==='name'){ name=e.target.value; localStorage.setItem('gp-name',name); } });
 app.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.id==='room') document.querySelector('[data-click="join"]')?.click(); });
 app.addEventListener('click',async e=>{
-  const target=e.target.closest('[data-click]');
-  if(!target||target.disabled) return;
-  const type=target.dataset.click;
+  ensureAudio();
+  const target=e.target.closest('[data-click]'); if(!target||target.disabled) return; const type=target.dataset.click;
   switch(type){
     case 'music': toggleMusic(); break;
     case 'create':
     case 'join': {
-      name=document.querySelector('#name')?.value.trim()||'플레이어';
-      localStorage.setItem('gp-name',name);
-      const code=document.querySelector('#room')?.value.trim().toUpperCase()||'';
+      name=document.querySelector('#name')?.value.trim()||'플레이어'; localStorage.setItem('gp-name',name); const code=document.querySelector('#room')?.value.trim().toUpperCase()||'';
       if(type==='join'&&!/^[0-9A-F]{6}$/.test(code)){ notify('6자리 방 코드를 입력해 주세요.'); return; }
-      session=null; sessionStorage.removeItem('gp-session');
-      send({type,name,...(type==='join'?{code}:{})});
-      break;
+      session=null; sessionStorage.removeItem('gp-session'); send({type,name,...(type==='join'?{code}:{})}); break;
     }
     case 'start': modal=null; send({type:'start'}); break;
     case 'draw': send({type:'draw',slot:Number(target.dataset.slot)}); break;
     case 'leave': if(!confirm('방에서 나갈까요?')) return; send({type:'leave'}); break;
-    case 'copy': {
-      const link=`${location.origin}${location.pathname}?room=${state.code}`;
-      try{ await navigator.clipboard.writeText(link); notify('초대 링크가 복사됐어요!'); }
-      catch{ prompt('아래 링크를 복사해 주세요.',link); }
-      break;
-    }
+    case 'copy': { const link=`${location.origin}${location.pathname}?room=${state.code}`; try{ await navigator.clipboard.writeText(link); notify('초대 링크가 복사됐어요!'); } catch{ prompt('아래 링크를 복사해 주세요.',link); } break; }
     case 'token': {
-      const c=target.dataset.color;
-      const g=state.game;
-      if(!canAct()) return;
+      const c=target.dataset.color; const g=state.game; if(!canAct()) return;
       const old=selected.filter(x=>x===c).length;
       if(old){ selected=selected.filter(x=>x!==c); }
       else if(selected.length===0){ selected=[c]; }
       else if(selected.length===1 && selected[0]===c && g.supply[c]>=4){ selected.push(c); }
       else if(selected.length<3 && !selected.includes(c)){ selected.push(c); }
-      render();
-      break;
+      render(); break;
     }
     case 'clear': selected=[]; render(); break;
     case 'take': action({type:'take',colors:selected}); break;
@@ -395,7 +335,11 @@ app.addEventListener('click',async e=>{
     case 'blind': if(canAct()&&confirm(`${target.dataset.tier}단계 덱 맨 위 카드를 비공개 예약할까요?`)) action({type:'reserve',tier:Number(target.dataset.tier),blind:true}); break;
     case 'close': modal=null; render(); break;
     case 'reserve': { const m=modal; modal=null; action({type:'reserve',tier:m.tier,index:m.index}); render(); break; }
-    case 'buy': { const m=modal; modal=null; action({type:'buy',source:m.source,tier:m.tier,index:m.index}); render(); break; }
+    case 'buy': {
+      const source=target.dataset.source || modal?.source; const index=Number(target.dataset.index ?? modal?.index); const tier=Number(target.dataset.tier ?? modal?.tier);
+      pendingBuy={source,index,tier}; modal=null; playSfx('buywhoosh'); render();
+      setTimeout(()=>action({type:'buy',source,tier,index}),220); break;
+    }
     case 'inc': { const c=target.dataset.color; discard[c]=(discard[c]||0)+1; render(); break; }
     case 'dec': { const c=target.dataset.color; discard[c]=Math.max(0,(discard[c]||0)-1); render(); break; }
     case 'discard': { const tokens={...discard}; discard={}; modal=null; action({type:'discard',tokens}); render(); break; }

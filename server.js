@@ -33,11 +33,11 @@ function makeDeck(tier) {
       else if(mode===2){cost[other[0]]=2;cost[other[1]]=1;cost[other[2]]=1;}
       else if(mode===3){cost[other[0]]=2;cost[other[1]]=2;}
       else if(mode===4){cost[other[0]]=1;cost[other[1]]=1;cost[other[2]]=1;cost[other[3]]=1;}
-      else if(mode===5){cost[other[0]]=2;cost[other[1]]=2;points=1;}
-      else if(mode===6){cost[other[0]]=2;cost[other[1]]=1;cost[other[2]]=1;points=1;}
-      else if(mode===7){cost[other[0]]=3;cost[other[1]]=1;points=1;}
-      else if(mode===8){cost[other[0]]=2;cost[other[1]]=2;cost[other[2]]=1;points=1;}
-      else {cost[other[0]]=3;cost[other[1]]=2;points=1;}
+      else if(mode===5){cost[other[0]]=3;cost[other[1]]=1;}
+      else if(mode===6){cost[other[0]]=2;cost[other[1]]=2;cost[other[2]]=1;}
+      else if(mode===7){cost[other[0]]=3;cost[other[1]]=2;points=1;}
+      else if(mode===8){cost[other[0]]=4;cost[other[1]]=1;points=1;}
+      else {cost[other[0]]=3;cost[other[1]]=2;cost[other[2]]=1;points=1;}
     } else if(tier===2){
       const mode=i%6;
       if(mode===0){cost[other[0]]=5;cost[other[1]]=3;points=3;}
