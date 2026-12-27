@@ -114,3 +114,52 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .rail.left .section:last-child{flex-basis:60px}.rail.left .hint{display:none}.token-btn{padding:3px 2px}.token-btn .dot{width:19px!important;height:19px!important}.token-btn b{font-size:14px}
   .self-zone .section-head{height:21px}.self-zone .section-inner{height:calc(100% - 21px)}
 }
+
+/* v4: 숫자 가독성 우선, PC 한 화면 유지 */
+@media (min-width:1101px){
+  .table-page{grid-template-rows:minmax(114px,1.5fr) 35px minmax(0,5.1fr) minmax(124px,1.6fr)}
+  .opponent-grid{grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:8px}
+  .playerpanel{grid-template-columns:minmax(160px,1.06fr) minmax(185px,1.15fr) minmax(160px,1fr);column-gap:10px;padding:9px 12px}
+  .playerpanel .avatar{width:32px;height:32px;font-size:12px}
+  .playerpanel .player-name{font-size:15px;line-height:1.25}
+  .playerpanel .player-meta{font-size:11px}
+  .playerpanel .scorebadge{min-width:62px;padding:6px 8px}
+  .playerpanel .scorebadge span{font-size:10px;letter-spacing:.4px}
+  .playerpanel .scorebadge b{font-size:30px;line-height:1.1}
+  .playerpanel .resource-title{font-size:12px;font-weight:900;margin-bottom:6px}
+  .playerpanel .resources{gap:4px}
+  .playerpanel .res{padding:5px 7px;gap:4px}
+  .playerpanel .res b{font-size:16px;line-height:1.1}
+  .playerpanel .dot{width:17px!important;height:17px!important;border-width:2px}
+  .mainboard .scorerow{font-size:14px;padding:6px 10px}
+  .mainboard .scorerow b{font-size:23px}
+  .mainboard>.section:first-child .section-inner{gap:6px}
+  .statusbar{font-size:14px}
+  .statusright{font-size:12px}
+  .table-page .section-head{font-size:12px}
+  .rail.left .section-head{font-size:12px}
+  .market-row .card-title{font-size:13px}
+  .market-row .point-badge{font-size:16px}
+  .market-row .bonus-badge{font-size:10px}
+  .market-row .cost{font-size:12px}
+  .market-row .cost .dot{width:12px!important;height:12px!important}
+  .mainboard .noble-title{font-size:12px}
+  .mainboard .noble-points{font-size:18px}
+  .mainboard .noble-grid .cost{font-size:11px}
+  .mainboard .noble-grid .cost .dot{width:11px!important;height:11px!important}
+}
+@media (min-width:1101px) and (max-width:1380px){
+  .playerpanel{grid-template-columns:minmax(145px,1fr) minmax(178px,1.1fr) minmax(150px,1fr);gap:5px 7px;padding:6px 8px}
+  .playerpanel .res{padding:4px 5px}
+  .playerpanel .res b{font-size:15px}
+  .playerpanel .dot{width:16px!important;height:16px!important}
+}
+@media (min-width:1101px) and (max-height:800px){
+  .table-page{grid-template-rows:minmax(98px,1.45fr) 30px minmax(0,5.2fr) minmax(105px,1.5fr)}
+  .playerpanel .player-name{font-size:14px}
+  .playerpanel .scorebadge b{font-size:26px}
+  .playerpanel .resource-title{margin-bottom:3px}
+  .playerpanel .res{padding:3px 6px}
+  .playerpanel .res b{font-size:15px}
+  .mainboard .scorerow b{font-size:20px}
+}
