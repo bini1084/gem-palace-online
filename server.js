@@ -84,6 +84,7 @@ function beginDraw(room){
   const values=shuffle([1,2,3,4,5,6,7,8,9,10]);
   room.draw={cards:values.map((value,slot)=>({slot,value})), choices:[]};
   room.game=null;
+  room.pendingUndo=null;
   room.drawResultEndsAt=null;
   room.phase='drawing';
 }
@@ -143,6 +144,7 @@ function claimNoble(room,p,id){
 }
 
 function finishTurn(room){
+ room.pendingUndo=null;
  const g=room.game;const p=room.players[g.turn];
  if(p.points>=15&&g.finalRound===null){g.finalRound=g.round;pushLog(room,`${p.name}님이 15점에 도달! 이번 라운드가 끝나면 종료됩니다.`);}
  const wasLast=g.turn===room.players.length-1;
@@ -165,6 +167,35 @@ function nextTurn(room){
  finishTurn(room);
 }
 
+// Transaction snapshots stay on the room, never in the client-facing game state.
+// If a token action exceeds the 10-token limit, it may be rolled back before discard.
+function saveUndoState(room,p){
+ const g=room.game;
+ return {
+   playerId:p.id,
+   tokens:{...p.tokens},
+   reserved:[...p.reserved],
+   supply:{...g.supply},
+   decks:Object.fromEntries([1,2,3].map(t=>[t,[...g.decks[t]]])),
+   market:Object.fromEntries([1,2,3].map(t=>[t,[...g.market[t]]])),
+   log:[...g.log]
+ };
+}
+function cancelPendingAction(room,p){
+ const g=room.game,undo=room.pendingUndo;
+ if(!g.pendingDiscard||!undo||undo.playerId!==p.id)throw Error('취소할 보석 가져오기 행동이 없어요.');
+ p.tokens={...undo.tokens};
+ p.reserved=[...undo.reserved];
+ g.supply={...undo.supply};
+ g.decks=Object.fromEntries([1,2,3].map(t=>[t,[...undo.decks[t]]]));
+ g.market=Object.fromEntries([1,2,3].map(t=>[t,[...undo.market[t]]]));
+ g.log=[...undo.log];
+ g.pendingDiscard=null;
+ room.pendingUndo=null;
+ pushLog(room,`${p.name}님이 보석 가져오기 행동을 취소했어요.`);
+ // The turn remains active; the player may buy, reserve, or take again.
+}
+
 function autoDiscard(room,p){
   const g=room.game;
   let excess=ALL.reduce((s,c)=>s+p.tokens[c],0)-10;
@@ -177,6 +208,7 @@ function autoDiscard(room,p){
     if(take>0){p.tokens[c]-=take;g.supply[c]+=take;removed[c]=take;excess-=take;}
   }
   g.pendingDiscard=null;
+  room.pendingUndo=null;
   pushLog(room,`${p.name}님이 시간 초과로 보석을 자동 반납했어요.`);
 }
 
@@ -206,15 +238,17 @@ function act(room,p,action){
  if(room.phase!=='playing')throw Error('진행 중인 게임이 아니에요.');
  if(room.players[g.turn].id!==p.id)throw Error('지금은 내 차례가 아니에요.');
  if(g.pendingDiscard){
-  if(action.type!=='discard')throw Error('보석을 10개 이하로 줄여주세요.');
+  if(action.type==='cancel') { cancelPendingAction(room,p); return; }
+  if(action.type!=='discard')throw Error('보석을 반납하거나 이번 행동을 취소해주세요.');
   const tok=action.tokens||{};let sum=0;for(const c of ALL){const q=tok[c]??0;if(!Number.isInteger(q)||q<0||q>p.tokens[c])throw Error('반납할 보석 수량이 올바르지 않아요.');sum+=q;}
   const excess=ALL.reduce((s,c)=>s+p.tokens[c],0)-10;if(sum!==excess)throw Error(`보석 ${excess}개를 반납해야 해요.`);
-  for(const c of ALL){p.tokens[c]-=tok[c]||0;g.supply[c]+=tok[c]||0;}g.pendingDiscard=null;nextTurn(room);return;
+  for(const c of ALL){p.tokens[c]-=tok[c]||0;g.supply[c]+=tok[c]||0;}g.pendingDiscard=null;room.pendingUndo=null;nextTurn(room);return;
  }
  if(g.pendingNobles){
   if(action.type!=='noble'||!g.pendingNobles.includes(action.id))throw Error('방문할 귀족을 선택해주세요.');
   claimNoble(room,p,action.id);finishTurn(room);return;
  }
+ const undoBeforeAction=['take','reserve'].includes(action.type)?saveUndoState(room,p):null;
  switch(action.type){
   case 'take': {
    const choices=action.colors;
@@ -249,8 +283,56 @@ function act(room,p,action){
   default:throw Error('알 수 없는 행동이에요.');
  }
  const total=ALL.reduce((s,c)=>s+p.tokens[c],0);
- if(total>10){g.pendingDiscard=true;return;}
+ if(total>10){g.pendingDiscard=true;room.pendingUndo=undoBeforeAction;return;}
+ room.pendingUndo=null;
  nextTurn(room);
+}
+
+function finishByLastPlayer(room,departedName){
+ const survivor=room.players[0];
+ if(!survivor)return;
+ // The initial order draw has no game board yet; build a minimal finished view.
+ if(!room.game){
+   room.game={supply:tokenSet(2),decks:{1:[],2:[],3:[]},market:{1:[],2:[],3:[]},nobles:[],turn:0,round:0,finalRound:null,pendingDiscard:null,pendingNobles:null,log:[],winner:null,orderDraws:[],turnDurationMs:TURN_DURATION_MS,turnEndsAt:null};
+ }
+ room.game.winner=[survivor.id];
+ room.game.endingReason='forfeit';
+ room.game.turn=0;
+ room.game.turnEndsAt=null;
+ room.game.pendingDiscard=null;
+ room.game.pendingNobles=null;
+ room.drawResultEndsAt=null;
+ room.pendingUndo=null;
+ room.phase='finished';
+ pushLog(room,`${departedName}님이 퇴장해 ${survivor.name}님이 자동 승리했습니다!`);
+}
+function removePlayer(room,p){
+ const wasPlaying=['playing','draw-result','drawing'].includes(room.phase);
+ const before=room.players.length;
+ const index=room.players.findIndex(x=>x.id===p.id);
+ if(index<0)return;
+ const g=room.game;
+ const wasTurn=g && room.phase==='playing' && g.turn===index;
+ if(g && room.phase==='playing'){
+   for(const c of ALL){g.supply[c]+=p.tokens[c]||0;}
+ }
+ room.players.splice(index,1);
+ if(room.host===p.id)room.host=room.players[0]?.id;
+ room.pendingUndo=null;
+ if(room.phase==='drawing')room.draw.choices=room.draw.choices.filter(choice=>choice.pid!==p.id);
+ if(!room.players.length){ROOMS.delete(room.code);return;}
+ if(wasPlaying && before>1 && room.players.length===1){finishByLastPlayer(room,p.name);return;}
+ if(g && room.phase==='playing'){
+   if(index<g.turn)g.turn--;
+   else if(wasTurn){
+     g.turn=g.turn%room.players.length;
+     g.pendingDiscard=null;
+     g.pendingNobles=null;
+     resetTurnTimer(g);
+   }
+   pushLog(room,`${p.name}님이 퇴장했습니다. 남은 ${room.players.length}명이 게임을 계속합니다.`);
+ }
+ if(room.phase==='drawing' && room.players.length>1 && room.draw.choices.length===room.players.length){startGameAfterDraw(room);}
 }
 
 function view(room,pid){
@@ -283,7 +365,7 @@ wss.on('connection',ws=>{
   else {room=ROOMS.get(String(msg.code||'').trim().toUpperCase());if(!room)throw Error('방을 찾을 수 없어요. 서버가 재시작됐을 수 있어요.');
    let existing=room.players.find(p=>p.id===pid);
    if(existing){existing.connected=true; existing.name=name || existing.name;}
-   else {if(msg.type==='reconnect')throw Error('참가 정보가 만료됐어요.');if(room.phase!=='lobby')throw Error('이미 게임이 시작된 방이에요.');if(room.players.length>=4)throw Error('방이 가득 찼어요.');pid=crypto.randomUUID();room.players.push(newPlayer(name,pid));}
+   else {if(msg.type==='reconnect')throw Error('참가 정보가 만료됐어요.');if(room.phase!=='lobby'&&room.phase!=='finished')throw Error('이미 게임이 시작된 방이에요.');if(room.players.length>=4)throw Error('방이 가득 찼어요.');pid=crypto.randomUUID();room.players.push(newPlayer(name,pid));}
   }
   if(ws.room){ws.room.sockets.delete(ws);} ws.room=room;ws.pid=pid;room.sockets.add(ws);room.lastActivity=Date.now();
   reply('session',JSON.stringify({code:room.code,pid}));broadcast(room);return;
@@ -293,7 +375,15 @@ wss.on('connection',ws=>{
  if(msg.type==='start'){if(room.host!==ws.pid)throw Error('방장만 시작할 수 있어요.');if(room.phase!=='lobby'&&room.phase!=='finished')throw Error('이미 진행 중입니다.');beginDraw(room);}
  else if(msg.type==='draw'){chooseOrderCard(room,p,Number(msg.slot));}
  else if(msg.type==='action'){if(maybeStartAfterDrawResult(room)) throw Error('순서 공개가 끝나고 게임이 시작되었어요.'); if(handleTurnTimeout(room))throw Error('시간이 종료되어 다음 턴으로 넘어갔어요.');act(room,p,msg.action||{});}
- else if(msg.type==='leave'){room.sockets.delete(ws);ws.room=null;if(room.phase==='lobby'){room.players=room.players.filter(x=>x.id!==p.id);if(room.host===p.id)room.host=room.players[0]?.id;if(!room.players.length)ROOMS.delete(room.code);}broadcast(room);reply('left','');return;}
+ else if(msg.type==='leave'){
+   // Explicit leave forfeits the current match. A transient WebSocket close does not.
+   for(const client of [...room.sockets]){
+     if(client.pid===p.id){room.sockets.delete(client);client.room=null;send(client,{type:'left',message:''});}
+   }
+   removePlayer(room,p);
+   broadcast(room);
+   return;
+  }
  else if(msg.type==='ping'){reply('pong','');return;}
  else throw Error('알 수 없는 요청이에요.');
  broadcast(room);

@@ -1568,3 +1568,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .board-shell .layout-v11 .token-btn[data-color="gold"]:disabled{opacity:1!important;filter:none!important;cursor:default!important}
 .board-shell .layout-v11 .token-btn[data-color="gold"] .shop-jewel .gemdot{filter:drop-shadow(0 0 7px #ffca60a1) drop-shadow(0 3px 6px #000a)!important}
 .board-shell .layout-v11 .token-btn[data-color="gold"] .shop-count{color:#ffdc80!important;text-shadow:0 0 8px #e6aa3277,0 2px 4px #000!important}
+
+/* V19: non-destructive cancel in the token-limit dialog */
+.discard-footer{display:flex!important;gap:12px!important;justify-content:space-between!important;flex-wrap:wrap!important}
+.discard-footer .btn{flex:1 1 170px!important;min-height:44px!important;font-weight:800!important}
+.discard-footer [data-click="cancel-take"]{background:linear-gradient(135deg,#20364a,#112336)!important;border:1px solid #80a5cc!important;color:#f3f8ff!important}
+.discard-footer [data-click="cancel-take"]:hover{background:#304b65!important;box-shadow:0 0 14px rgba(134,181,235,.2)}
+.discard-tip{font-size:12px!important;line-height:1.5!important;color:#b4c9dc!important;margin:10px 0 0!important}

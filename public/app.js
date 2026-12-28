@@ -92,6 +92,7 @@ function connect(){
       notify(m.message);
       if(m.message.includes('만료')||m.message.includes('찾을 수 없')){ session=null; state=null; sessionStorage.removeItem('gp-session'); history.replaceState({},'',location.pathname); render(); }
     } else if(m.type==='left'){
+      modal=null; discard={}; selected=[];
       session=null; state=null; sessionStorage.removeItem('gp-session'); history.replaceState({},'',location.pathname); render();
     }
   };
@@ -330,7 +331,7 @@ function board(){
 function modalHtml(){
   if(state?.phase==='finished'){
     const winners=state.players.filter(p=>state.game.winner?.includes(p.id));
-    return `<div class="overlay"><div class="modal"><div class="eyebrow">GAME OVER</div><div class="winner">🏆 ${winners.map(p=>escape(p.name)).join(', ')} 승리!</div><p style="text-align:center">최종 점수 ${winners[0]?.points||0}점</p>${state.host===state.me?'<button class="btn primary wide" data-click="start">같은 멤버로 다시 시작</button>':'<div class="waiting">방장이 다시 시작할 수 있어요.</div>'}<button class="btn wide" data-click="leave">게임 나가기</button></div></div>`;
+    return `<div class="overlay"><div class="modal"><div class="eyebrow">GAME OVER</div><div class="winner">🏆 ${winners.map(p=>escape(p.name)).join(', ')} 승리!</div><p style="text-align:center">${state.game.endingReason==='forfeit'?'다른 플레이어가 퇴장하여 자동 승리했어요! 🎉':`최종 점수 ${winners[0]?.points||0}점`}</p>${state.host===state.me?(state.players.length>=2?'<button class="btn primary wide" data-click="start">새 게임 시작</button>':'<div class="waiting">친구를 초대해 2명 이상 모이면 다시 시작할 수 있어요.</div>'):'<div class="waiting">방장이 다시 시작할 수 있어요.</div>'}<button class="btn wide" data-click="leave">게임 나가기</button></div></div>`;
   }
   if(!modal) return '';
   if(modal.kind==='card'){
@@ -340,7 +341,7 @@ function modalHtml(){
   }
   if(modal.kind==='discard'){
     const p=my(); const excess=sumTokens(p)-10; const removed=ALL.reduce((a,c)=>a+(discard[c]||0),0);
-    return `<div class="overlay"><div class="modal"><div class="eyebrow">TOKEN LIMIT</div><h2>보석 ${excess}개 반납</h2><p>보유 가능한 최대치는 10개입니다. 반납할 보석을 선택하세요.</p>${ALL.filter(c=>p.tokens[c]>0).map(c=>`<div class="row"><span>${dot(c,18)} ${NAME[c]} <span class="micro">보유 ${p.tokens[c]}</span></span><span class="stepper"><button data-click="dec" data-color="${c}" ${!discard[c]?'disabled':''}>−</button><b>${discard[c]||0}</b><button data-click="inc" data-color="${c}" ${(discard[c]||0)>=p.tokens[c]||removed>=excess?'disabled':''}>+</button></span></div>`).join('')}<div class="modalfooter"><button class="btn primary wide" data-click="discard" ${removed!==excess?'disabled':''}>${removed}/${excess}개 반납하고 종료</button></div></div></div>`;
+    return `<div class="overlay"><div class="modal"><div class="eyebrow">TOKEN LIMIT</div><h2>보석 ${excess}개 반납</h2><p>보유 가능한 최대치는 10개입니다. 반납할 보석을 선택하세요.</p>${ALL.filter(c=>p.tokens[c]>0).map(c=>`<div class="row"><span>${dot(c,18)} ${NAME[c]} <span class="micro">보유 ${p.tokens[c]}</span></span><span class="stepper"><button data-click="dec" data-color="${c}" ${!discard[c]?'disabled':''}>−</button><b>${discard[c]||0}</b><button data-click="inc" data-color="${c}" ${(discard[c]||0)>=p.tokens[c]||removed>=excess?'disabled':''}>+</button></span></div>`).join('')}<div class="modalfooter discard-footer"><button class="btn ghost" data-click="cancel-take">↩ 이번 행동 취소</button><button class="btn primary" data-click="discard" ${removed!==excess?'disabled':''}>${removed}/${excess}개 반납하고 종료</button></div><p class="discard-tip">취소하면 방금 가져온 보석이 상점으로 돌아가고, 차례는 유지돼요. 다른 카드를 구매하거나 행동을 다시 선택할 수 있어요.</p></div></div>`;
   }
   if(modal.kind==='noble'){
     const opts=state.game.nobles.filter(n=>state.game.pendingNobles.includes(n.id));
@@ -383,7 +384,7 @@ app.addEventListener('click',async e=>{
     }
     case 'start': modal=null; send({type:'start'}); break;
     case 'draw': send({type:'draw',slot:Number(target.dataset.slot)}); break;
-    case 'leave': if(!confirm('방에서 나갈까요?')) return; send({type:'leave'}); break;
+    case 'leave': if(!confirm(state?.phase==='playing'?'게임 중 나가면 기권 처리됩니다. 한 명만 남으면 자동 승리로 게임이 종료돼요. 정말 나갈까요?':'방에서 나갈까요?')) return; send({type:'leave'}); break;
     case 'copy': { const link=`${location.origin}${location.pathname}?room=${state.code}`; try{ await navigator.clipboard.writeText(link); notify('초대 링크가 복사됐어요!'); } catch{ prompt('아래 링크를 복사해 주세요.',link); } break; }
     case 'token': {
       const c=target.dataset.color; const g=state.game; if(!canAct()) return;
@@ -409,6 +410,7 @@ app.addEventListener('click',async e=>{
     case 'inc': { const c=target.dataset.color; discard[c]=(discard[c]||0)+1; render(); break; }
     case 'dec': { const c=target.dataset.color; discard[c]=Math.max(0,(discard[c]||0)-1); render(); break; }
     case 'discard': { const tokens={...discard}; discard={}; modal=null; action({type:'discard',tokens}); render(); break; }
+    case 'cancel-take': { discard={}; modal=null; action({type:'cancel'}); render(); break; }
     case 'claim': { const id=target.dataset.id; modal=null; action({type:'noble',id}); render(); break; }
   }
 });
