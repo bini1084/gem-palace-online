@@ -1575,3 +1575,31 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .discard-footer [data-click="cancel-take"]{background:linear-gradient(135deg,#20364a,#112336)!important;border:1px solid #80a5cc!important;color:#f3f8ff!important}
 .discard-footer [data-click="cancel-take"]:hover{background:#304b65!important;box-shadow:0 0 14px rgba(134,181,235,.2)}
 .discard-tip{font-size:12px!important;line-height:1.5!important;color:#b4c9dc!important;margin:10px 0 0!important}
+
+/* V20: explicit choice of gold / wild gem usage during purchase */
+.payment-modal .modal-card-preview{max-width:100%;margin:8px 0 12px}
+.payment-modal .payment-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 4px;font-size:16px;color:#f5d793}
+.payment-modal .payment-heading>span{display:inline-flex;gap:8px;align-items:center;color:#e7eff9;font-size:13px}
+.payment-modal .payment-heading strong{color:#ffe39d;font-size:15px}
+.payment-modal .payment-info{margin:4px 0 10px!important;font-size:12px;line-height:1.4!important;color:#ccd5e3!important}
+.payment-modal .payment-info b{color:#ffe0a4}
+.payment-modal .payment-grid{display:grid;gap:6px;margin:8px 0}
+.payment-modal .payment-row{display:grid;grid-template-columns:minmax(115px,1fr) minmax(120px,1fr) 118px minmax(100px,.8fr);gap:8px;align-items:center;min-height:46px;border:1px solid #3e5066;border-radius:10px;background:linear-gradient(95deg,#0e1d2c,#162a3d);padding:6px 9px}
+.payment-modal .payment-color{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:13px}
+.payment-modal .payment-required{font-size:12px;color:#d4e0ee;white-space:nowrap}
+.payment-modal .payment-gold-stepper{display:flex;align-items:center;justify-content:center;gap:5px}
+.payment-modal .payment-gold-stepper>span{display:flex;align-items:center;justify-content:center;gap:3px;min-width:41px;font-weight:900;color:#ffdf85}
+.payment-modal .payment-gold-stepper button{border:1px solid #ba9959;border-radius:8px;background:#3c2c19;color:#fff1c2;width:25px;height:28px;font-size:17px;font-weight:900;cursor:pointer;padding:0}
+.payment-modal .payment-gold-stepper button:disabled{opacity:.3;cursor:default}
+.payment-modal .payment-spend{color:#b7f3c4;font-size:12px;text-align:right;white-space:nowrap}
+.payment-modal .payment-spend.not-enough{color:#ffa3a6}
+.payment-modal .payment-total{display:flex;justify-content:space-between;gap:8px;background:#0d2131;border:1px solid #806941;border-radius:9px;padding:8px 12px;color:#f4ddae;font-size:13px}
+.payment-modal .payment-message{font-size:12px!important;line-height:1.4!important;padding:6px 8px;margin:7px 0 0!important;border-radius:7px}
+.payment-modal .payment-message.is-valid{color:#adf3c0!important;background:#19362c}
+.payment-modal .payment-message.is-invalid{color:#ffc6c6!important;background:#40202b}
+.payment-modal .modalfooter{margin-top:12px!important}
+.payment-modal .modalfooter .btn{font-size:12px;min-height:38px}
+.payment-modal .payment-empty{padding:15px 10px;text-align:center;color:#c5eecb}
+/* Expand the selected card art across the purchase dialog. */
+.payment-modal .modal-card-preview{display:block;width:100%;min-width:0}
+.payment-modal .modal-card-preview>.card.newlook{display:block;width:100%!important;min-width:0!important;max-width:100%!important;min-height:134px!important;height:134px!important;margin:0!important;flex:none!important;box-sizing:border-box}

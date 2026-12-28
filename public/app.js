@@ -6,7 +6,7 @@ const music=new Audio('/palace-theme.ogg');
 music.loop=true;
 music.volume=0.24;
 let musicOn=localStorage.getItem('gp-music')==='1';
-let ws, state=null, modal=null, selected=[], discard={}, name=localStorage.getItem('gp-name')||'', session=null, connected=false;
+let ws, state=null, modal=null, selected=[], discard={}, goldUse={}, name=localStorage.getItem('gp-name')||'', session=null, connected=false;
 let prevState=null, pendingBuy=null, boardFx={newCards:new Set(), pulsePlayers:new Set()}, lastCountdownSec=null;
 let audioCtx=null;
 
@@ -36,6 +36,21 @@ function turn(){ return !!(state?.game && state.players[state.game.turn]?.id===s
 function canAct(){ return state?.phase==='playing' && turn() && !state.game.pendingDiscard && !state.game.pendingNobles; }
 function discount(p,c){ return p?.discounts?.[c]||0; }
 function payable(card,p){ let missing=0; for(const c of COLORS){ missing+=Math.max(0,(card.cost[c]||0)-discount(p,c)-(p.tokens[c]||0)); } return missing<=(p.tokens.gold||0); }
+function paymentPlan(card,p){
+  if(!card||!p)return {valid:false,rows:[],usedGold:0,message:'구매할 카드를 찾지 못했어요.'};
+  const rows=COLORS.map(c=>{
+    const required=Math.max(0,(card.cost[c]||0)-discount(p,c));
+    const gold=goldUse[c]||0;
+    const normal=required-gold;
+    return {color:c,required,gold,normal,owned:p.tokens[c]||0,short:Math.max(0,normal-(p.tokens[c]||0))};
+  }).filter(x=>x.required>0);
+  const usedGold=rows.reduce((sum,r)=>sum+r.gold,0);
+  const short=rows.filter(r=>r.short>0);
+  const valid=!short.length && usedGold<=(p.tokens.gold||0) && rows.every(r=>r.gold>=0&&r.gold<=r.required);
+  const message=short.length?`${short.map(r=>NAME[r.color]+' '+r.short+'개').join(', ')} 부족: 황금 보석을 직접 선택하세요.`:(usedGold>(p.tokens.gold||0)?'황금 보석 수량을 초과했어요.':'선택한 보석으로 구매할 수 있어요.');
+  return {valid,rows,usedGold,message};
+}
+
 function remainingSec(){ if(!state?.game?.turnEndsAt || state.phase!=='playing') return 0; return Math.max(0, Math.ceil((state.game.turnEndsAt-Date.now())/1000)); }
 function mmss(sec){ const m=Math.floor(sec/60); const s=sec%60; return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function activePlayer(){ return state?.players?.[state?.game?.turn||0]; }
@@ -335,9 +350,32 @@ function modalHtml(){
   }
   if(!modal) return '';
   if(modal.kind==='card'){
-    const {source,index,tier}=modal; const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index]; if(!c) return '';
+    const {source,index,tier}=modal;
+    const c=source==='reserved'?my().reserved[index]:state.game.market[tier][index];
+    if(!c) return '';
     const afford=payable(c,my());
-    return `<div class="overlay"><div class="modal large"><div class="eyebrow">CARD DETAIL</div><h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2><div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div><div class="detail-grid">${COLORS.map(color=>c.cost[color]>0?`<div class="detail-row"><span>${dot(color,18)} ${NAME[color]}</span><span>필요 ${c.cost[color]} / 내 보석 ${(my().tokens[color]||0)} / 보유 카드 ${discount(my(),color)}</span></div>`:'').join('')}</div><p>구매하면 <b>${NAME[c.color]}</b> 카드가 1장 늘어나며, 이후 구매 비용 계산에 반영됩니다.</p><div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!afford?'disabled':''}>${afford?'구매하기':'보석 부족'}</button></div></div></div>`;
+    const plan=paymentPlan(c,my());
+    const goldOwned=my().tokens.gold||0;
+    return `<div class="overlay"><div class="modal large payment-modal">
+      <div class="eyebrow">CARD PURCHASE</div>
+      <h2>${NAME[c.color]} 카드 ${c.points?`· ${c.points}점`:''}</h2>
+      <div class="modal-card-preview">${cardHtml(c,source,index,tier,true)}</div>
+      <div class="payment-heading"><b>구매 보석 선택</b><span>${dot('gold',24)} 황금 보석 <strong>${goldOwned}개 보유</strong></span></div>
+      <p class="payment-info">황금 보석은 <b>자동 사용되지 않아요.</b> 각 색상에서 ＋ 버튼을 눌러 사용할 수량을 직접 선택하세요.</p>
+      <div class="payment-grid">${plan.rows.map(r=>`<div class="payment-row">
+        <span class="payment-color">${dot(r.color,25)} <b>${NAME[r.color]}</b></span>
+        <span class="payment-required">비용 ${r.required} · 일반 ${r.owned}개</span>
+        <span class="payment-gold-stepper">
+          <button data-click="gold-dec" data-color="${r.color}" aria-label="${NAME[r.color]} 황금 사용 감소" ${r.gold===0?'disabled':''}>−</button>
+          <span>${dot('gold',20)} <b>${r.gold}</b></span>
+          <button data-click="gold-inc" data-color="${r.color}" aria-label="${NAME[r.color]} 황금 사용 증가" ${r.gold>=r.required||plan.usedGold>=goldOwned?'disabled':''}>＋</button>
+        </span>
+        <span class="payment-spend ${r.short?'not-enough':''}">일반 ${r.normal}개${r.short?' (부족 '+r.short+')':''}</span>
+      </div>`).join('')||'<div class="payment-empty">보유 카드 효과로 비용이 모두 면제됩니다.</div>'}</div>
+      <div class="payment-total"><span>황금 사용 <b>${plan.usedGold}</b>개 / 보유 <b>${goldOwned}</b>개</span><span>구매 후 황금 <b>${goldOwned-plan.usedGold}</b>개</span></div>
+      <p class="payment-message ${plan.valid?'is-valid':'is-invalid'}">${plan.message}</p>
+      <div class="modalfooter"><button class="btn ghost" data-click="close">닫기</button>${source==='market'?`<button class="btn" data-click="reserve" ${my().reserved.length>=3?'disabled':''}>예약 + 황금</button>`:''}<button class="btn primary" data-click="buy" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!afford||!plan.valid?'disabled':''}>${afford?(plan.valid?'선택한 보석으로 구매':'황금 사용 선택 필요'):'보석 부족'}</button></div>
+    </div></div>`;
   }
   if(modal.kind==='discard'){
     const p=my(); const excess=sumTokens(p)-10; const removed=ALL.reduce((a,c)=>a+(discard[c]||0),0);
@@ -398,14 +436,33 @@ app.addEventListener('click',async e=>{
     }
     case 'clear': selected=[]; render(); break;
     case 'take': action({type:'take',colors:selected}); break;
-    case 'card': if(canAct()){ modal={kind:'card',source:target.dataset.source,index:Number(target.dataset.index),tier:Number(target.dataset.tier)}; render(); } break;
+    case 'card': if(canAct()){ goldUse={}; modal={kind:'card',source:target.dataset.source,index:Number(target.dataset.index),tier:Number(target.dataset.tier)}; render(); } break;
     case 'blind': if(canAct()&&confirm(`${target.dataset.tier}단계 덱 맨 위 카드를 비공개 예약할까요?`)) action({type:'reserve',tier:Number(target.dataset.tier),blind:true}); break;
-    case 'close': modal=null; render(); break;
+    case 'close': modal=null; goldUse={}; render(); break;
     case 'reserve': { const m=modal; modal=null; action({type:'reserve',tier:m.tier,index:m.index}); render(); break; }
+    case 'gold-inc': {
+      if(modal?.kind!=='card') break;
+      const c=target.dataset.color;
+      const card=modal.source==='reserved'?my().reserved[modal.index]:state.game.market[modal.tier][modal.index];
+      const plan=paymentPlan(card,my());
+      const row=plan.rows.find(r=>r.color===c);
+      if(row && row.gold<row.required && plan.usedGold<(my().tokens.gold||0)) goldUse[c]=(goldUse[c]||0)+1;
+      render(); break;
+    }
+    case 'gold-dec': {
+      if(modal?.kind!=='card') break;
+      const c=target.dataset.color;
+      goldUse[c]=Math.max(0,(goldUse[c]||0)-1);
+      render(); break;
+    }
     case 'buy': {
+      if(modal?.kind!=='card') break;
+      const paymentCard=modal.source==='reserved'?my().reserved[modal.index]:state.game.market[modal.tier][modal.index];
+      if(!paymentPlan(paymentCard,my()).valid) { notify('황금 보석 사용 수량을 확인해주세요.'); break; }
+      const chosenGold={...goldUse};
       const source=target.dataset.source || modal?.source; const index=Number(target.dataset.index ?? modal?.index); const tier=Number(target.dataset.tier ?? modal?.tier);
       pendingBuy={source,index,tier}; modal=null; playSfx('buywhoosh'); render();
-      setTimeout(()=>action({type:'buy',source,tier,index}),220); break;
+      goldUse={}; setTimeout(()=>action({type:'buy',source,tier,index,goldByColor:chosenGold}),220); break;
     }
     case 'inc': { const c=target.dataset.color; discard[c]=(discard[c]||0)+1; render(); break; }
     case 'dec': { const c=target.dataset.color; discard[c]=Math.max(0,(discard[c]||0)-1); render(); break; }

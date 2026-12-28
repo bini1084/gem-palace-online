@@ -129,13 +129,33 @@ function maybeStartAfterDrawResult(room){
   return true;
 }
 
-function purchase(room,p,card,origin,idx){
- const g=room.game;if(!canBuy(p,card))throw Error('보석이 부족해 구매할 수 없어요.');
- let gold=p.tokens.gold;const d=discounts(p);
- for(const c of COLORS){ const required=Math.max(0,card.cost[c]-d[c]);const normal=Math.min(required,p.tokens[c]);p.tokens[c]-=normal;g.supply[c]+=normal;const rest=required-normal;gold-=rest;g.supply.gold+=rest; }
- p.tokens.gold=gold;p.bought.push(card);p.points+=card.points;
+function purchase(room,p,card,origin,idx,goldByColor){
+ const g=room.game;
+ if(!canBuy(p,card))throw Error('보석이 부족해 구매할 수 없어요.');
+ // 황금 보석은 플레이어가 색상별로 지정한 수량만 사용한다.
+ // 검증을 모두 마친 뒤에만 실제 토큰과 카드 상태를 갱신한다.
+ if(goldByColor===null || typeof goldByColor!=='object' || Array.isArray(goldByColor))
+   throw Error('황금 보석 사용 수량을 선택해주세요.');
+ if(Object.keys(goldByColor).some(c=>!COLORS.includes(c)))
+   throw Error('선택할 수 없는 보석 색상이에요.');
+ const d=discounts(p),pay={},goldCost={};
+ let goldTotal=0;
+ for(const c of COLORS){
+   const required=Math.max(0,card.cost[c]-d[c]);
+   const useGold=goldByColor[c]??0;
+   if(!Number.isInteger(useGold)||useGold<0||useGold>required)
+     throw Error('황금 보석 사용 수량이 올바르지 않아요.');
+   const normal=required-useGold;
+   if(normal>p.tokens[c])
+     throw Error(`${c==='white'?'다이아':c==='blue'?'사파이어':c==='green'?'에메랄드':c==='red'?'루비':'오닉스'} 보석이 부족해요. 황금 보석을 선택하거나 다른 카드를 골라주세요.`);
+   pay[c]=normal;goldCost[c]=useGold;goldTotal+=useGold;
+ }
+ if(goldTotal>p.tokens.gold)throw Error('선택한 황금 보석이 보유 수량보다 많아요.');
+ for(const c of COLORS){p.tokens[c]-=pay[c];g.supply[c]+=pay[c];}
+ p.tokens.gold-=goldTotal;g.supply.gold+=goldTotal;
+ p.bought.push(card);p.points+=card.points;
  if(origin==='market')refill(g,card.tier,idx);else p.reserved.splice(idx,1);
- pushLog(room,`${p.name}님이 ${card.tier}단계 카드(${card.points}점)를 구매했어요.`);
+ pushLog(room,`${p.name}님이 ${card.tier}단계 카드(${card.points}점)를 구매했어요.${goldTotal?' (황금 보석 '+goldTotal+'개 사용)':''}`);
 }
 
 function claimNoble(room,p,id){
@@ -278,7 +298,7 @@ function act(room,p,action){
    if(action.source==='reserved')card=p.reserved[idx];
    else if([1,2,3].includes(Number(action.tier)))card=g.market[Number(action.tier)][idx];
    if(!card||!Number.isInteger(idx))throw Error('카드를 찾을 수 없어요.');
-   purchase(room,p,card,action.source==='reserved'?'reserved':'market',idx);break;
+   purchase(room,p,card,action.source==='reserved'?'reserved':'market',idx,action.goldByColor??{});break;
   }
   default:throw Error('알 수 없는 행동이에요.');
  }
