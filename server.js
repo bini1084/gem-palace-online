@@ -108,7 +108,7 @@ function startGameAfterDraw(room){
  for(let tier=1;tier<=3;tier++) for(let j=0;j<4;j++) market[tier].push(decks[tier].pop());
  room.players.forEach(p=>{p.tokens=zero();p.bought=[];p.reserved=[];p.points=0;});
  room.game={
-   supply:tokenSet(n),decks,market,nobles:makeNobles(n+1),turn:0,round:0,finalRound:null,pendingDiscard:null,pendingNobles:null,
+   supply:tokenSet(n),decks,market,nobles:makeNobles(n+1).map((n,i)=>({...n,portrait:['white','blue','green','red','black'][i]})),turn:0,round:0,finalRound:null,pendingDiscard:null,pendingNobles:null,
    log:['게임이 시작됐어요. 보석의 주인이 되어보세요!'],winner:null,
    orderDraws:sortedDraws,turnDurationMs:TURN_DURATION_MS,turnEndsAt:null
  };
@@ -259,7 +259,7 @@ function view(room,pid){
     code:room.code,host:room.host,phase:room.phase,me:pid,
     draw:room.phase==='drawing'?{cards:room.draw.cards.map(c=>({slot:c.slot,taken:room.draw.choices.some(x=>x.slot===c.slot)})),choices:room.draw.choices.map(x=>({pid:x.pid,slot:x.slot,value:x.value}))}:null,
     drawResultEndsAt: room.phase==='draw-result' ? room.drawResultEndsAt : null,
-    players:room.players.map(p=>({...p,reserved:p.id===pid||room.phase==='finished'?p.reserved:p.reserved.map(()=>null),discounts:discounts(p)})),
+    players:room.players.map(p=>({...p,reserved:p.id===pid||room.phase==='finished'?p.reserved:p.reserved.map(c=>({hidden:true,tier:c.tier})),discounts:discounts(p)})),
     game:g?{...g,decks:Object.fromEntries([1,2,3].map(n=>[n,g.decks[n].length])),pendingNobles:g.pendingNobles,log:g.log}:null
   };
 }

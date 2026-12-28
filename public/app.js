@@ -1,6 +1,6 @@
 const COLORS=['white','blue','green','red','black'];
 const ALL=[...COLORS,'gold'];
-const NAME={white:'진주',blue:'사파이어',green:'에메랄드',red:'루비',black:'오닉스',gold:'황금'};
+const NAME={white:'다이아',blue:'사파이어',green:'에메랄드',red:'루비',black:'오닉스',gold:'황금'};
 const app=document.querySelector('#app');
 const music=new Audio('/palace-theme.ogg');
 music.loop=true;
@@ -29,7 +29,7 @@ function playSfx(name){ try{ensureAudio();}catch{return;} const map={
   buywhoosh:()=>{tone(260,.08,'sawtooth',.025);tone(190,.1,'sawtooth',.02,.05);}
 }; (map[name]||(()=>{}))(); }
 function toggleMusic(){ ensureAudio(); musicOn=!musicOn; localStorage.setItem('gp-music', musicOn?'1':'0'); if(musicOn){ music.play().catch(()=>{ musicOn=false; localStorage.setItem('gp-music','0'); render(); notify('브라우저가 자동 재생을 막았어요. 다시 눌러주세요.'); }); } else music.pause(); render(); }
-function dot(c,size=16){ return `<span class="dot ${c}" style="width:${size}px;height:${size}px" title="${NAME[c]}"></span>`; }
+function dot(c,size=16){ return `<span class="dot gemdot ${c}" style="width:${size}px;height:${size}px" title="${NAME[c]}${c==='gold'?' · 와일드 보석':''}"><span class="gem-core"></span>${c==='gold'?'<span class="gold-insignia" aria-hidden="true">✦</span>':''}</span>`; }
 function sumTokens(p){ return ALL.reduce((a,c)=>a+(p?.tokens?.[c]||0),0); }
 function my(){ return state?.players.find(p=>p.id===state.me); }
 function turn(){ return !!(state?.game && state.players[state.game.turn]?.id===state.me); }
@@ -102,16 +102,15 @@ function connect(){
 function action(a){ selected=[]; send({type:'action',action:a}); }
 
 function header(){
-  return `<header class="top">
+  const playing=state && (state.phase==='playing'||state.phase==='finished');
+  return `<header class="top ${playing?'board-header':''}">
     <div class="brandwrap">
       <div class="logo">✦</div>
-      <div>
-        <div class="brand">보석의 궁전</div>
-        <div class="subbrand">온라인 전략 카드 게임</div>
-      </div>
+      <div><div class="brand">보석의 궁전</div><div class="subbrand">온라인 전략 카드 게임</div></div>
     </div>
     <div class="topright">
-      <button class="pillbtn musicbtn" data-click="music" aria-pressed="${musicOn}">${musicOn?'♫ 음악 끄기':'♫ 음악 켜기'}</button>${state?`<span class="pill strong">방 코드 ${state.code}</span><button class="pillbtn" data-click="copy">초대 링크</button><button class="pillbtn" data-click="leave">나가기</button>`:`<span class="pill">실시간 2~4인 플레이</span>`}
+      <button class="pillbtn musicbtn" data-click="music" aria-pressed="${musicOn}">${musicOn?'♫ 음악 끄기':'♫ 음악 켜기'}</button>
+      ${state?`<button class="pillbtn room-btn" data-click="copy" title="방 초대 링크 복사">방 ${state.code}</button><button class="pillbtn" data-click="copy">초대 링크</button><button class="pillbtn exit-btn" data-click="leave">나가기</button>`:`<span class="pill">실시간 2~4인 플레이</span>`}
     </div>
   </header>`;
 }
@@ -205,13 +204,17 @@ function resourceMatrix(p){
 function playerSummary(p,index,self=false){
   const active=state.phase==='playing' && state.game.turn===index;
   const pulsed=boardFx.pulsePlayers.has(p.id);
-  return `<div class="playerpanel ${self?'self':''} ${active?'active':''} ${pulsed?'gainfx':''}">
+  const turnText=self?'내 차례':'현재 차례';
+  const hiddenReserved=!self ? (p.reserved||[]).map(c=>reserveHiddenHtml(c?.tier||1)).join('') : '';
+  const emptyReserved=!self ? Array.from({length:Math.max(0,3-(p.reserved?.length||0))},()=>'<div class="mini-empty">빈 슬롯</div>').join('') : '';
+  return `<div class="playerpanel ${self?'self':''} ${active?'active':''} ${pulsed?'gainfx':''} ${!self?'with-reserved':''}">
     <div class="player-topline">
-      <div class="player-ident"><span class="avatar">${self?'나':index+1}</span><div><div class="player-name">${escape(p.name)} ${self?'<span class="tag">ME</span>':''}</div><div class="player-meta">구매 ${p.bought.length}장 · 예약 ${p.reserved.length}장${!p.connected?' · 연결 끊김':''}</div></div></div>
+      <div class="player-ident"><span class="avatar">${self?'나':index+1}</span><div><div class="player-name">${escape(p.name)} ${self?'<span class="tag">ME</span>':''}</div><div class="player-meta">구매 ${p.bought.length}장 · 예약 ${p.reserved.length}장${!p.connected?' · 접속 종료':''}</div></div></div>
       <div class="scorebadge"><span>SCORE</span><b>${p.points}</b></div>
+      ${active?`<div class="turn-pill"><span>● ${turnText}</span>${timerBadge(true)}</div>`:''}
     </div>
-    <div class="player-substats"><div class="statbox"><span>보유 보석</span><b>${sumTokens(p)} / 10</b></div><div class="statbox"><span>획득 카드</span><b>${p.bought.length}</b></div>${timerBadge(active)}</div>
     ${resourceMatrix(p)}
+    ${!self?`<div class="opp-reserved"><div class="opp-reserved-title">예약 카드</div><div class="opp-reserved-list">${hiddenReserved}${emptyReserved}</div></div>`:''}
   </div>`;
 }
 
@@ -219,7 +222,13 @@ function tierLabel(tier){ return ['','Ⅰ 초급 상인','Ⅱ 숙련 상인','�
 function tierTitle(tier){ return ['','수습 상인','숙련 상인','왕실 상인'][tier]; }
 
 function overlayCosts(card){
-  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<span class="need-inline"><b>${card.cost[c]}</b>${dot(c,14)}</span>`).join('');
+  return COLORS.filter(c=>card.cost?.[c]>0).map(c=>`<span class="gem-cost" role="img" aria-label="${NAME[c]} ${card.cost[c]}개">${dot(c,29)}<b>${card.cost[c]}</b></span>`).join('');
+}
+
+
+function reserveHiddenHtml(tier){
+  const ROMAN={1:'I',2:'II',3:'III'};
+  return `<div class="reserve-back game-card-back tier-${tier||1}" title="${tier||1}단계 비공개 예약 카드"><span class="back-motif"></span><strong>${ROMAN[tier]||'?'}</strong><small>예약 카드</small></div>`;
 }
 
 function cardHtml(card,source,index,tier,compact=false){
@@ -227,27 +236,36 @@ function cardHtml(card,source,index,tier,compact=false){
   const afford=payable(card,my());
   const isNew=boardFx.newCards.has(card.id);
   const buying=pendingBuy && pendingBuy.source===source && pendingBuy.index===index && pendingBuy.tier===tier;
-  return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compact?'compact':''} ${isNew?'spawnfx':''} ${buying?'buying':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" ${!canAct()?'disabled':''}>
+  const compactClass=compact?'compact reserved-face':'';
+  return `<button class="card newlook color-${card.color} tier-${tier} ${afford?'afford':''} ${compactClass} ${isNew?'spawnfx':''} ${buying?'buying':''}" data-click="card" data-source="${source}" data-index="${index}" data-tier="${tier}" aria-label="${tierTitle(tier)} ${card.points||0}점, ${NAME[card.color]} 카드, 필요 비용 ${COLORS.filter(c=>card.cost[c]).map(c=>NAME[c]+card.cost[c]).join(' ')}" ${!canAct()?'disabled':''}>
     <div class="card-scene"></div>
     <div class="card-shade"></div>
     <div class="card-score-badge">${card.points||0}</div>
-    <div class="card-bonus-corner">${dot(card.color,14)}<span>${NAME[card.color]} 카드</span></div>
-    <div class="card-nameblock"><div class="card-title">${tierTitle(tier)}</div><div class="card-sub">${NAME[card.color]} 계열 카드</div></div>
+    <div class="card-bonus-corner" title="획득 카드: ${NAME[card.color]}">${dot(card.color,26)}</div>
+    ${!compact?`<div class="card-nameblock"><div class="card-title">${tierTitle(tier)}</div></div>`:''}
     <div class="card-costbar">${overlayCosts(card)}</div>
   </button>`;
 }
 
 function costs(card,field='cost',large=false){ const arr=COLORS.filter(c=>card[field]?.[c]>0); return `<div class="costs ${large?'large':''}">${arr.map(c=>`<span class="cost ${large?'large':''}">${dot(c,large?16:13)}<b>${card[field][c]}</b></span>`).join('')||'<span class="micro">비용 없음</span>'}</div>`; }
-function nobleHtml(n){ return `<div class="noble"><div class="noble-scene"><span class="noble-avatar"></span><span class="crown">♛</span><div><div class="noble-title">귀족 방문</div><div class="micro light">조건 만족 시 +3점</div></div><b class="noble-points">3</b></div>${costs(n,'req',true)}</div>`; }
+function nobleHtml(n,i=0){
+  const variants=['white','blue','green','red','black'];
+  const variant=variants.includes(n.portrait)?n.portrait:variants[i%variants.length];
+  return `<div class="noble-card noble-${variant}">
+    <div class="noble-card-shade"></div>
+    <div class="noble-top"><b class="noble-score">${n.points||3}</b><span>왕실 귀족</span></div>
+    <div class="noble-bottom">${COLORS.filter(c=>n.req[c]>0).map(c=>`<span class="gem-cost noble-gem-cost" title="${NAME[c]} ${n.req[c]}장 필요">${dot(c,27)}<b>${n.req[c]}</b></span>`).join('')}</div>
+  </div>`;
+}
 
 function tokenSupply(){
   const g=state.game;
   return `<section class="section">
     <div class="section-head shop-header"><span class="shop-title">💎 왕실 보석 상점</span><span class="micro">${selected.length}/3 선택</span></div>
     <div class="section-inner">
-      <div class="supplygrid">${ALL.map(c=>`<button class="token-btn ${selected.includes(c)?'sel':''}" data-click="token" data-color="${c}" ${(!canAct()||c==='gold'||g.supply[c]===0)?'disabled':''}>${dot(c,36)}<b>${g.supply[c]}</b><span>${NAME[c]}</span>${selected.includes(c)?`<em>${selected.filter(x=>x===c).length}개</em>`:''}</button>`).join('')}</div>
+      <div class="supplygrid">${ALL.map(c=>`<button class="token-btn ${selected.includes(c)?'sel':''}" data-click="token" data-color="${c}" aria-label="${NAME[c]}${c==='gold'?' 와일드 보석':''}, 공급 ${g.supply[c]}개${selected.includes(c)?', 선택됨':''}" title="${NAME[c]}" ${(!canAct()||c==='gold'||g.supply[c]===0)?'disabled':''}><span class="shop-jewel">${dot(c,58)}</span><strong class="shop-count">${g.supply[c]}</strong>${selected.includes(c)?`<em>${selected.filter(x=>x===c).length}개 선택</em>`:''}</button>`).join('')}</div>
       <div class="actions"><button class="btn smallbtn" data-click="clear" ${!selected.length?'disabled':''}>선택 초기화</button><button class="btn primary smallbtn" data-click="take" ${!selected.length?'disabled':''}>보석 가져오기</button></div>
-      <p class="hint">서로 다른 색 3개 또는 같은 색 2개(해당 보석이 4개 이상 남아 있을 때)를 가져올 수 있어요.</p>
+      <p class="hint">서로 다른 색 3개 / <strong>같은 색 두 번 클릭</strong>하면 2개 선택 (공급처 4개 이상).</p>
     </div>
   </section>`;
 }
@@ -257,19 +275,56 @@ function initiativeStrip(){ const draws=state.game.orderDraws||[]; if(!draws.len
 
 function marketBoard(){
   const g=state.game, p=my();
-  return [3,2,1].map(tier=>`<div class="market-tier"><div class="boardlabel">${tierLabel(tier)}</div><div class="market-row"><button class="deck t${tier}" data-click="blind" data-tier="${tier}" ${!canAct()||!g.decks[tier]||p.reserved.length>=3?'disabled':''}><div class="diamond">✦</div><b>${tier}단계 덱</b><small>${g.decks[tier]}장 남음</small><small>비공개 예약</small></button>${g.market[tier].map((card,i)=>cardHtml(card,'market',i,tier)).join('')}${Array.from({length:4-g.market[tier].length},()=>'<div class="deck emptydeck"></div>').join('')}</div></div>`).join('');
+  const ROMAN={1:'I',2:'II',3:'III'};
+  return [3,2,1].map(tier=>`<div class="market-tier">
+      <div class="boardlabel">${tierLabel(tier)}</div>
+      <div class="market-row">
+        <button class="deck game-card-back tier-${tier} t${tier}" data-click="blind" data-tier="${tier}" aria-label="${tier}단계 비공개 카드 예약, 덱 ${g.decks[tier]}장 남음" ${!canAct()||!g.decks[tier]||p.reserved.length>=3?'disabled':''}>
+          <span class="back-motif"></span><strong class="deck-roman">${ROMAN[tier]}</strong><small class="deck-small">${g.decks[tier]}장 남음</small>
+        </button>
+        ${g.market[tier].map((card,i)=>cardHtml(card,'market',i,tier)).join('')}
+        ${Array.from({length:4-g.market[tier].length},()=>'<div class="deck emptydeck"></div>').join('')}
+      </div>
+    </div>`).join('');
 }
 
 function selfZone(){
-  const p=my(); const idx=state.players.findIndex(x=>x.id===p.id); const active=state.phase==='playing' && state.game.turn===idx;
-  return `<section class="section self-zone ${active?'active-turn-zone':''}"><div class="section-head">내 플레이 영역 <span class="tag">TABLE POSITION</span>${active?`<span class="turn-emphasis">● 지금 내 차례</span>`:''}</div><div class="section-inner">${playerSummary(p,idx,true)}<div class="self-columns"><div><div class="boardlabel">예약 카드 (${p.reserved.length}/3)</div><div class="reserved-list">${p.reserved.map((c,i)=>cardHtml(c,'reserved',i,c.tier,true)).join('')}${Array.from({length:3-p.reserved.length},()=>'<div class="empty">예약 슬롯</div>').join('')}</div></div><div><div class="boardlabel">플레이 도움말</div><div class="guidebox"><div>• 카드 왼쪽 아래의 보석 개수가 구매 비용입니다.</div><div>• 보유 카드는 같은 색 비용을 줄여줍니다.</div><div>• 10초 남으면 경고 효과음이 재생됩니다.</div><div>• 카드 구매와 귀족 방문 시 효과음이 재생됩니다.</div></div></div></div></div></section>`;
+  const p=my(); const idx=state.players.findIndex(x=>x.id===p.id);
+  return `<section class="self-zone">
+    <div class="self-row">
+      ${playerSummary(p,idx,true)}
+      <div class="reserved-space">
+        <div class="reserved-heading">예약 카드 <span>(${p.reserved.length}/3)</span></div>
+        <div class="reserved-list">${p.reserved.map((c,i)=>cardHtml(c,'reserved',i,c.tier,true)).join('')}${Array.from({length:3-p.reserved.length},()=>'<div class="empty">예약 슬롯</div>').join('')}</div>
+      </div>
+    </div>
+  </section>`;
 }
 
 function logsBox(){ return `<section class="section"><div class="section-head">게임 기록</div><div class="section-inner">${state.game.log.slice(0,8).map(x=>`<div class="logentry">${escape(x)}</div>`).join('')}</div></section>`; }
 
 function board(){
-  const g=state.game; const pending=g.pendingDiscard?'보석이 10개를 넘었어요. 반납 후 턴을 마치세요.':g.pendingNobles?'방문할 귀족을 선택하세요.':turn()?'✨ 내 차례입니다.':'⏳ 상대 차례입니다.'; const opponents=state.players.filter(p=>p.id!==state.me); const current=activePlayer();
-  return `<div class="table-page"><section class="opponent-zone section"><div class="section-head">상대 플레이어 <span class="micro">위쪽에 상대, 아래쪽에 나</span></div><div class="section-inner opponent-grid opponents-${opponents.length}">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div></section><div class="statusbar ${turn()?'myturn':''}"><div><b>${pending}</b></div><div class="statusright">현재 차례: ${escape(current?.name||'')} · 남은 시간 <span class="status-timer ${remainingSec()<=10?'danger':''}">${mmss(remainingSec())}</span> · 라운드 ${g.round+1}${g.finalRound!==null?' · 마지막 라운드':''}</div></div><div class="center-grid"><aside class="rail left">${tokenSupply()}${logsBox()}</aside><main class="mainboard">${initiativeStrip()}${rankingBoard()}<section class="section"><div class="section-head">귀족 카드 <span class="micro">조건 만족 시 +3점</span></div><div class="section-inner noble-grid">${g.nobles.map(nobleHtml).join('')||'<div class="empty">모든 귀족이 방문했습니다.</div>'}</div></section>${marketBoard()}</main></div>${selfZone()}</div>`;
+  const g=state.game;
+  const opponents=state.players.filter(p=>p.id!==state.me);
+  const nobles=g.nobles||[];
+  const nobleSide=nobles.length<=4;
+  return `<div class="table-page layout-v11">
+    <div class="opponent-zone"><div class="opponent-grid opponents-${opponents.length}">${opponents.map(p=>playerSummary(p,state.players.findIndex(x=>x.id===p.id),false)).join('')}</div></div>
+    <div class="center-grid">
+      <aside class="rail left">${tokenSupply()}${logsBox()}</aside>
+      <main class="mainboard game-market">
+        <div class="noble-tier">
+          <div class="boardlabel">♛ 귀족 카드</div>
+          <div class="noble-row ${nobleSide?'n-with-cover':'n-five'}">
+            ${nobleSide?'<div class="noble-cover">♛<small>왕실 귀족</small></div>':''}
+            ${nobles.map((n,i)=>nobleHtml(n,i)).join('')}
+          </div>
+        </div>
+        ${marketBoard()}
+      </main>
+    </div>
+    ${selfZone()}
+  </div>`;
 }
 
 function modalHtml(){
@@ -289,7 +344,7 @@ function modalHtml(){
   }
   if(modal.kind==='noble'){
     const opts=state.game.nobles.filter(n=>state.game.pendingNobles.includes(n.id));
-    return `<div class="overlay"><div class="modal large"><h2>귀족을 선택하세요</h2><p>여러 귀족의 조건을 동시에 만족했습니다. 방문할 귀족 한 명을 선택하세요.</p><div class="noble-grid choose">${opts.map(n=>`<button class="noble choose" data-click="claim" data-id="${n.id}">${nobleHtml(n)}</button>`).join('')}</div></div></div>`;
+    return `<div class="overlay"><div class="modal large"><h2>귀족을 선택하세요</h2><p>여러 귀족의 조건을 동시에 만족했습니다. 방문할 귀족 한 명을 선택하세요.</p><div class="noble-grid choose">${opts.map((n,i)=>`<button class="noble-pick" data-click="claim" data-id="${n.id}">${nobleHtml(n,i)}</button>`).join('')}</div></div></div>`;
   }
   return '';
 }
@@ -332,11 +387,12 @@ app.addEventListener('click',async e=>{
     case 'copy': { const link=`${location.origin}${location.pathname}?room=${state.code}`; try{ await navigator.clipboard.writeText(link); notify('초대 링크가 복사됐어요!'); } catch{ prompt('아래 링크를 복사해 주세요.',link); } break; }
     case 'token': {
       const c=target.dataset.color; const g=state.game; if(!canAct()) return;
-      const old=selected.filter(x=>x===c).length;
-      if(old){ selected=selected.filter(x=>x!==c); }
+      const count=selected.filter(x=>x===c).length;
+      // 같은 색을 두 번째 누르면, 공급처에 4개 이상일 때 2개를 선택한다.
+      if(selected.length===1 && selected[0]===c && g.supply[c]>=4){ selected=[c,c]; }
+      else if(count){ selected=selected.filter(x=>x!==c); }
       else if(selected.length===0){ selected=[c]; }
-      else if(selected.length===1 && selected[0]===c && g.supply[c]>=4){ selected.push(c); }
-      else if(selected.length<3 && !selected.includes(c)){ selected.push(c); }
+      else if(selected.length<3 && !selected.includes(c) && !(selected.length===2 && selected[0]===selected[1])){ selected.push(c); }
       render(); break;
     }
     case 'clear': selected=[]; render(); break;
